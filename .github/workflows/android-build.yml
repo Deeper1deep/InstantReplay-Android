@@ -17,10 +17,8 @@ permissions:
 
 jobs:
   build:
+    if: ${{ inputs.action != 'publish' }}
     runs-on: ubuntu-latest
-    outputs:
-      version_name: ${{ steps.ver.outputs.version_name }}
-      version_code: ${{ steps.ver.outputs.version_code }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -75,6 +73,7 @@ jobs:
           sha256sum InstantReplay.apk | cut -d' ' -f1 > InstantReplay.apk.sha256
 
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: InstantReplay-apk
           path: |
@@ -84,10 +83,6 @@ jobs:
           if-no-files-found: warn
 
   publish:
-    needs: build
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'publish' }}
     uses: ./.github/workflows/release.yml
     secrets: inherit
-    with:
-      version_name: ${{ needs.build.outputs.version_name }}
-      version_code: ${{ needs.build.outputs.version_code }}
