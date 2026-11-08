@@ -44,6 +44,12 @@ class OverlayService : Service() {
         handler.post(refresh)
     }
 
+    /** The button sits inside the status-bar band, which is cropped out of saved clips. */
+    private fun statusBarPx(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
+    }
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun layoutType() =
@@ -52,7 +58,7 @@ class OverlayService : Service() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun addBubble() {
-        val size = dp(prefs.overlaySizeDp)
+        val size = statusBarPx().coerceAtLeast(dp(24))
         val tv = TextView(this).apply {
             text = "●"
             textSize = 18f
@@ -63,10 +69,10 @@ class OverlayService : Service() {
         }
         val lp = WindowManager.LayoutParams(size, size, layoutType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = prefs.overlayX; y = prefs.overlayY
+            x = prefs.overlayX; y = 0
         }
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
         tv.setOnTouchListener { _, e ->
@@ -75,10 +81,10 @@ class OverlayService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - downX; val dy = e.rawY - downY
                     if (abs(dx) > 10 || abs(dy) > 10) moved = true
-                    if (moved) { lp.x = startX + dx.toInt(); lp.y = startY + dy.toInt(); wm.updateViewLayout(tv, lp) }
+                    if (moved) { lp.x = startX + dx.toInt(); lp.y = 0; wm.updateViewLayout(tv, lp) }
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (moved) { prefs.overlayX = lp.x; prefs.overlayY = lp.y } else togglePanel()
+                    if (moved) { prefs.overlayX = lp.x } else togglePanel()
                 }
             }
             true
@@ -125,12 +131,11 @@ class OverlayService : Service() {
 
         val bp = bubbleParams!!
         val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-            layoutType(), WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_SECURE,
+            layoutType(), WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
             x = (bp.x + bp.width + dp(8)).coerceAtMost(resources.displayMetrics.widthPixels - dp(230))
-            y = bp.y
+            y = bp.height
         }
         wm.addView(p, lp)
         panel = p

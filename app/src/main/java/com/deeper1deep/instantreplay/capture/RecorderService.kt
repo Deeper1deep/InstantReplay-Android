@@ -116,7 +116,13 @@ class RecorderService : Service() {
             }
             store.lock(plan.segments)
             try {
-                val out = ReplaySaver.save(plan, java.io.File(library.dir, ReplaySaver.fileName()))
+                var out = ReplaySaver.save(plan, java.io.File(library.dir, ReplaySaver.fileName()))
+                if (out != null && prefs.cropStatusBar) {
+                    val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+                    val sb = if (id > 0) resources.getDimensionPixelSize(id) else 0
+                    val screenH = resources.displayMetrics.heightPixels
+                    out = StatusBarCropper.crop(this, out, sb, screenH) ?: out
+                }
                 if (out != null) {
                     RecorderState.update { it.copy(saving = false, message = "Replay saved: ${out.name}") }
                     notifyEvent("Replay saved", out.name)

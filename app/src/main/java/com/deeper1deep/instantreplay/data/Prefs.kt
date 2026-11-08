@@ -68,6 +68,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("overlay_y", 300)
         set(v) = sp.edit().putInt("overlay_y", v).apply()
 
+    /** Crop the status bar out of saved clips (the floating button lives in that band). */
+    var cropStatusBar: Boolean
+        get() = sp.getBoolean("crop_status", true)
+        set(v) = sp.edit().putBoolean("crop_status", v).apply()
+
     /** Low-end device mode: caps resolution/fps/bitrate. */
     var lightMode: Boolean
         get() = sp.getBoolean("light_mode", false)

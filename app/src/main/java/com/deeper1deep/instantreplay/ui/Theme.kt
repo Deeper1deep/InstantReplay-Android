@@ -3,6 +3,7 @@ package com.deeper1deep.instantreplay.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,7 +41,14 @@ private val scheme = darkColorScheme(
 )
 
 @Composable
-fun IRTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = scheme, content = content)
+fun IRTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = scheme) {
+    androidx.compose.material3.Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = IR.Bg,
+        contentColor = Color(0xFFEDEFFA),
+        content = content,
+    )
+}
 
 @Composable
 fun StatCard(label: String, value: String, modifier: Modifier = Modifier, accent: Color = Color.White) {

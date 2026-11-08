@@ -314,7 +314,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var audio by remember { mutableStateOf(p.audioEnabled) }
     var maxMb by remember { mutableIntStateOf(p.maxBufferMb) }
     var overlay by remember { mutableStateOf(p.overlayEnabled) }
-    var size by remember { mutableIntStateOf(p.overlaySizeDp) }
+    var crop by remember { mutableStateOf(p.cropStatusBar) }
     var alpha by remember { mutableStateOf(p.overlayAlpha) }
     var light by remember { mutableStateOf(p.lightMode) }
 
@@ -339,7 +339,8 @@ fun SettingsScreen(onBack: () -> Unit) {
             Slider(maxMb.toFloat(), { maxMb = it.toInt() / 100 * 100; p.maxBufferMb = maxMb }, valueRange = 300f..6000f)
             SectionTitle("FLOATING BUTTON")
             SettingRow("Show floating button") { Switch(overlay, { overlay = it; p.overlayEnabled = it; if (it) p.overlayVisible = true }) }
-            Text("Size: $size dp"); Slider(size.toFloat(), { size = it.toInt(); p.overlaySizeDp = size }, valueRange = 36f..96f)
+            SettingRow("Crop status bar from saved clips") { Switch(crop, { crop = it; p.cropStatusBar = it }) }
+            Text("The floating button sits in the status bar, so cropping keeps it (and the recording indicator) out of your clips.", color = IR.TextDim, style = MaterialTheme.typography.bodySmall)
             Text("Opacity: ${(alpha * 100).toInt()}%"); Slider(alpha, { alpha = it; p.overlayAlpha = it }, valueRange = 0.3f..1f)
         }
     }

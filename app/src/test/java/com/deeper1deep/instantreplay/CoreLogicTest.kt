@@ -112,3 +112,10 @@ class CoreLogicTest {
         assertFalse(UpdateLogic.signersEqual(emptySet(), emptySet()))
     }
 }
+
+class CropRatioTest {
+    @org.junit.Test fun ratio() {
+        org.junit.Assert.assertEquals(0.0, com.deeper1deep.instantreplay.capture.StatusBarCropper.cropRatio(0, 2340), 1e-9)
+        org.junit.Assert.assertEquals(0.0235, com.deeper1deep.instantreplay.capture.StatusBarCropper.cropRatio(55, 2340), 1e-3)
+    }
+}
