@@ -31,7 +31,13 @@ class ProjectionRequestActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
             val mpm = getSystemService(MediaProjectionManager::class.java)
-            launcher.launch(mpm.createScreenCaptureIntent())
+            val intent = if (android.os.Build.VERSION.SDK_INT >= 34) {
+                val cfg = if (com.deeper1deep.instantreplay.data.Prefs(this).singleAppCapture)
+                    android.media.projection.MediaProjectionConfig.createConfigForUserChoice()
+                else android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()
+                mpm.createScreenCaptureIntent(cfg)
+            } else mpm.createScreenCaptureIntent()
+            launcher.launch(intent)
         }
     }
 }

@@ -68,6 +68,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("overlay_y", 300)
         set(v) = sp.edit().putInt("overlay_y", v).apply()
 
+    /** Android 14+: ask the system to record ONE app (the floating button is then not part of the video). */
+    var singleAppCapture: Boolean
+        get() = sp.getBoolean("single_app", true)
+        set(v) = sp.edit().putBoolean("single_app", v).apply()
+
     /** Crop the status bar out of saved clips (the floating button lives in that band). */
     var cropStatusBar: Boolean
         get() = sp.getBoolean("crop_status", true)

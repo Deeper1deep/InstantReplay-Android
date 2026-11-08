@@ -117,7 +117,7 @@ class RecorderService : Service() {
             store.lock(plan.segments)
             try {
                 var out = ReplaySaver.save(plan, java.io.File(library.dir, ReplaySaver.fileName()))
-                if (out != null && prefs.cropStatusBar) {
+                if (out != null && prefs.cropStatusBar && !singleAppMode()) {
                     val id = resources.getIdentifier("status_bar_height", "dimen", "android")
                     val sb = if (id > 0) resources.getDimensionPixelSize(id) else 0
                     val screenH = resources.displayMetrics.heightPixels
@@ -138,6 +138,8 @@ class RecorderService : Service() {
             }
         }
     }
+
+    private fun singleAppMode() = Build.VERSION.SDK_INT >= 34 && prefs.singleAppCapture
 
     private fun fail(msg: String) {
         RecorderState.update { it.copy(message = msg) }

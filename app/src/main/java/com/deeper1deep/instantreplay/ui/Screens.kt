@@ -174,6 +174,8 @@ fun HomeScreen(
                 StatCard("Audio", if (state.recording) (if (state.audioActive) "On" else "Off") else if (prefs.audioEnabled) "Enabled" else "Disabled", Modifier.weight(1f))
             }
 
+            if (!state.recording && android.os.Build.VERSION.SDK_INT >= 34 && prefs.singleAppCapture)
+                PermissionCard("Tip: choose \"A single app\" in the next dialog to keep the floating button out of your clips", "OK") {}
             if (!overlayOk) PermissionCard("Floating button needs \"Display over other apps\"", "Grant", onRequestOverlay)
             if (!audioOk && prefs.audioEnabled) PermissionCard("Microphone permission is required to capture device audio", "Grant", onRequestAudio)
 
@@ -315,6 +317,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var maxMb by remember { mutableIntStateOf(p.maxBufferMb) }
     var overlay by remember { mutableStateOf(p.overlayEnabled) }
     var crop by remember { mutableStateOf(p.cropStatusBar) }
+    var single by remember { mutableStateOf(p.singleAppCapture) }
     var alpha by remember { mutableStateOf(p.overlayAlpha) }
     var light by remember { mutableStateOf(p.lightMode) }
 
@@ -339,7 +342,9 @@ fun SettingsScreen(onBack: () -> Unit) {
             Slider(maxMb.toFloat(), { maxMb = it.toInt() / 100 * 100; p.maxBufferMb = maxMb }, valueRange = 300f..6000f)
             SectionTitle("FLOATING BUTTON")
             SettingRow("Show floating button") { Switch(overlay, { overlay = it; p.overlayEnabled = it; if (it) p.overlayVisible = true }) }
-            SettingRow("Crop status bar from saved clips") { Switch(crop, { crop = it; p.cropStatusBar = it }) }
+            SettingRow("Record a single app (Android 14+)") { Switch(single, { single = it; p.singleAppCapture = it }) }
+            Text("When you start recording, choose \"A single app\" in the system dialog. Only that app is recorded, so the floating button and its menu are not part of the video. If you pick the whole screen instead, they will be visible in the clip.", color = IR.TextDim, style = MaterialTheme.typography.bodySmall)
+            SettingRow("Crop status bar (full-screen mode only)") { Switch(crop, { crop = it; p.cropStatusBar = it }) }
             Text("The floating button sits in the status bar, so cropping keeps it (and the recording indicator) out of your clips.", color = IR.TextDim, style = MaterialTheme.typography.bodySmall)
             Text("Opacity: ${(alpha * 100).toInt()}%"); Slider(alpha, { alpha = it; p.overlayAlpha = it }, valueRange = 0.3f..1f)
         }

@@ -105,6 +105,12 @@ class RollingEngine(
         override fun onStop() {
             if (running.get()) onFatal("Screen capture was stopped by the system")
         }
+
+        override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+            com.deeper1deep.instantreplay.data.RecorderState.update {
+                it.copy(message = if (isVisible) null else "The recorded app is not visible - nothing is being captured until you return to it")
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")

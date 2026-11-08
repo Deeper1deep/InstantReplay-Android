@@ -50,6 +50,8 @@ class OverlayService : Service() {
         return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
     }
 
+    private fun singleApp() = Build.VERSION.SDK_INT >= 34 && prefs.singleAppCapture
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun layoutType() =
@@ -58,7 +60,7 @@ class OverlayService : Service() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun addBubble() {
-        val size = statusBarPx().coerceAtLeast(dp(24))
+        val size = if (singleApp()) dp(48) else statusBarPx().coerceAtLeast(dp(24))
         val tv = TextView(this).apply {
             text = "●"
             textSize = 18f
@@ -72,7 +74,7 @@ class OverlayService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = prefs.overlayX; y = 0
+            x = prefs.overlayX; y = if (singleApp()) prefs.overlayY.coerceAtLeast(statusBarPx()) else 0
         }
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
         tv.setOnTouchListener { _, e ->
@@ -81,10 +83,10 @@ class OverlayService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - downX; val dy = e.rawY - downY
                     if (abs(dx) > 10 || abs(dy) > 10) moved = true
-                    if (moved) { lp.x = startX + dx.toInt(); lp.y = 0; wm.updateViewLayout(tv, lp) }
+                    if (moved) { lp.x = startX + dx.toInt(); lp.y = if (singleApp()) (startY + dy.toInt()).coerceAtLeast(statusBarPx()) else 0; wm.updateViewLayout(tv, lp) }
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (moved) { prefs.overlayX = lp.x } else togglePanel()
+                    if (moved) { prefs.overlayX = lp.x; if (singleApp()) prefs.overlayY = lp.y } else togglePanel()
                 }
             }
             true
