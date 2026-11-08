@@ -1,0 +1,60 @@
+name: Publish Release
+
+on:
+  workflow_call:
+    inputs:
+      version_name: { required: true, type: string }
+      version_code: { required: true, type: string }
+      release_notes: { required: false, type: string, default: "" }
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: InstantReplay-apk }
+
+      - name: Require signed APK
+        run: |
+          test -f InstantReplay.apk || { echo "::error::No signed APK - refusing to publish"; exit 1; }
+
+      - name: Prepare release files
+        env:
+          VN: ${{ inputs.version_name }}
+          VC: ${{ inputs.version_code }}
+          NOTES: ${{ inputs.release_notes }}
+        run: |
+          APK="InstantReplay-$VN.apk"
+          mv InstantReplay.apk "$APK"
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          SIZE=$(stat -c%s "$APK")
+          URL="https://github.com/Deeper1deep/InstantReplay-Updates/releases/download/v$VN/$APK"
+          jq -n --arg vn "$VN" --argjson vc "$VC" --arg notes "${NOTES:-Release $VN}" --arg url "$URL" \
+             --argjson size "$SIZE" --arg date "$(date -u +%FT%TZ)" --arg sha "$SHA" \
+             '{versionName:$vn,versionCode:$vc,releaseNotes:$notes,downloadUrl:$url,apkSize:$size,releaseDate:$date,sha256:$sha}' > release.json
+          cat release.json
+          echo "APK=$APK" >> "$GITHUB_ENV"
+
+      - name: Create GitHub Release in updates repo
+        env:
+          GH_TOKEN: ${{ secrets.UPDATES_REPO_TOKEN }}
+          VN: ${{ inputs.version_name }}
+        run: |
+          test -n "$GH_TOKEN" || { echo "::error::UPDATES_REPO_TOKEN secret missing"; exit 1; }
+          gh release create "v$VN" "$APK" release.json \
+            --repo Deeper1deep/InstantReplay-Updates \
+            --title "Instant Replay $VN" --notes "Release $VN" --latest
+
+      - name: Commit release.json to updates repo
+        env:
+          GH_TOKEN: ${{ secrets.UPDATES_REPO_TOKEN }}
+        run: |
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/Deeper1deep/InstantReplay-Updates.git" upd
+          cp release.json upd/release.json
+          cd upd
+          git config user.name "release-bot"; git config user.email "release-bot@users.noreply.github.com"
+          git add release.json
+          git diff --cached --quiet || { git commit -m "Update release.json for ${{ inputs.version_name }}"; git push; }

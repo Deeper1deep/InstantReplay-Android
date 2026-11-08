@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Instant Replay</string>
+    <string name="notif_channel_rec">Recording</string>
+    <string name="notif_channel_events">Replay saved</string>
+</resources>

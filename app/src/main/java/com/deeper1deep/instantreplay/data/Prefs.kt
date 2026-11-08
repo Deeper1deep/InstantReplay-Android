@@ -1,0 +1,80 @@
+package com.deeper1deep.instantreplay.data
+
+import android.content.Context
+
+enum class Quality(val label: String, val shortSide: Int) {
+    P480("480p", 480), P720("720p", 720), P1080("1080p", 1080), AUTO("Auto", 0)
+}
+
+enum class Compression(val label: String, val bitsPerPixel: Double) {
+    LOW("Low (small files)", 0.06), BALANCED("Balanced", 0.10), HIGH("High (best quality)", 0.16)
+}
+
+/** Simple SharedPreferences-backed settings. Cheap to construct; always reads fresh values. */
+class Prefs(context: Context) {
+    private val sp = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    var bufferMinutes: Int
+        get() = sp.getInt("buffer_min", 3)
+        set(v) = sp.edit().putInt("buffer_min", v).apply()
+
+    var quality: Quality
+        get() = runCatching { Quality.valueOf(sp.getString("quality", Quality.AUTO.name)!!) }.getOrDefault(Quality.AUTO)
+        set(v) = sp.edit().putString("quality", v.name).apply()
+
+    var fps: Int
+        get() = sp.getInt("fps", 30)
+        set(v) = sp.edit().putInt("fps", v).apply()
+
+    var compression: Compression
+        get() = runCatching { Compression.valueOf(sp.getString("compression", Compression.BALANCED.name)!!) }
+            .getOrDefault(Compression.BALANCED)
+        set(v) = sp.edit().putString("compression", v.name).apply()
+
+    var audioEnabled: Boolean
+        get() = sp.getBoolean("audio", true)
+        set(v) = sp.edit().putBoolean("audio", v).apply()
+
+    /** Maximum disk space the rolling buffer may use, in MB. */
+    var maxBufferMb: Int
+        get() = sp.getInt("max_buffer_mb", 1500)
+        set(v) = sp.edit().putInt("max_buffer_mb", v).apply()
+
+    var copyToGallery: Boolean
+        get() = sp.getBoolean("copy_gallery", false)
+        set(v) = sp.edit().putBoolean("copy_gallery", v).apply()
+
+    var overlayEnabled: Boolean
+        get() = sp.getBoolean("overlay", true)
+        set(v) = sp.edit().putBoolean("overlay", v).apply()
+
+    var overlaySizeDp: Int
+        get() = sp.getInt("overlay_size", 52)
+        set(v) = sp.edit().putInt("overlay_size", v).apply()
+
+    var overlayAlpha: Float
+        get() = sp.getFloat("overlay_alpha", 0.85f)
+        set(v) = sp.edit().putFloat("overlay_alpha", v).apply()
+
+    var overlayVisible: Boolean
+        get() = sp.getBoolean("overlay_visible", true)
+        set(v) = sp.edit().putBoolean("overlay_visible", v).apply()
+
+    var overlayX: Int
+        get() = sp.getInt("overlay_x", 0)
+        set(v) = sp.edit().putInt("overlay_x", v).apply()
+
+    var overlayY: Int
+        get() = sp.getInt("overlay_y", 300)
+        set(v) = sp.edit().putInt("overlay_y", v).apply()
+
+    /** Low-end device mode: caps resolution/fps/bitrate. */
+    var lightMode: Boolean
+        get() = sp.getBoolean("light_mode", false)
+        set(v) = sp.edit().putBoolean("light_mode", v).apply()
+
+    companion object {
+        val BUFFER_CHOICES = listOf(1, 3, 5, 10, 15)
+        val FPS_CHOICES = listOf(24, 30, 60)
+    }
+}
