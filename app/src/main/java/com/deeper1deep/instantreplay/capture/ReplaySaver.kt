@@ -72,7 +72,8 @@ object ReplaySaver {
                             if (size < 0) break
                             val t = ex.sampleTime
                             if (t >= skipBeforeUs) {
-                                info.set(0, size, t - skipBeforeUs + offsetUs, ex.sampleFlags)
+                                val flags = if ((ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                                info.set(0, size, t - skipBeforeUs + offsetUs, flags)
                                 muxer.writeSampleData(track, buf, info)
                                 wrote = true
                                 if (t - skipBeforeUs > segMax) segMax = t - skipBeforeUs

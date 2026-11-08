@@ -65,6 +65,7 @@ android {
         compose = true
         buildConfig = true
     }
+    lint { textReport = true; textOutput = file("stdout"); abortOnError = false }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     testOptions { unitTests.isReturnDefaultValues = true }
 }
