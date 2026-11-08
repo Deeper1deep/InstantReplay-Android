@@ -2,6 +2,7 @@ package com.deeper1deep.instantreplay.ui
 
 import android.provider.Settings
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
