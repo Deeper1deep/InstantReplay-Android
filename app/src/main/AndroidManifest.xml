@@ -42,6 +42,17 @@
             android:name=".overlay.OverlayService"
             android:exported="false" />
 
+        <service
+            android:name=".overlay.SaveTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:label="Save replay"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".update.InstallResultReceiver"
             android:exported="false">

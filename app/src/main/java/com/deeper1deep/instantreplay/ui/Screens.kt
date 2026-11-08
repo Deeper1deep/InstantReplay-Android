@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
@@ -346,7 +347,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
 @Composable
 private fun <T> ChipRow(options: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit) {
-    Row(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState(), enabled = false),
+    Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { FilterChip(selected == it, { onPick(it) }, { Text(label(it)) }) }
     }
