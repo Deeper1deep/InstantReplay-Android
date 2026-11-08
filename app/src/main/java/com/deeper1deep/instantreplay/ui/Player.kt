@@ -1,0 +1,193 @@
+package com.deeper1deep.instantreplay.ui
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay5
+import androidx.compose.material.icons.rounded.Forward5
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import com.deeper1deep.instantreplay.data.ReplayItem
+import com.deeper1deep.instantreplay.data.ReplayLibrary
+import kotlinx.coroutines.delay
+
+@Composable
+fun PlayerScreen(item: ReplayItem, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val activity = ctx as? Activity
+    val lib = remember { ReplayLibrary(ctx) }
+    val player = remember {
+        ExoPlayer.Builder(ctx).build().apply {
+            setMediaItem(MediaItem.fromUri(Uri.fromFile(item.file))); prepare(); playWhenReady = true
+        }
+    }
+    var playing by remember { mutableStateOf(true) }
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(item.durationMs) }
+    var scrubbing by remember { mutableStateOf(false) }
+    var scrubTo by remember { mutableFloatStateOf(0f) }
+    var controls by remember { mutableStateOf(true) }
+    var muted by remember { mutableStateOf(false) }
+    var fullscreen by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    DisposableEffect(player) {
+        val l = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY && player.duration > 0) duration = player.duration
+                if (state == Player.STATE_ENDED) { playing = false; controls = true }
+            }
+        }
+        player.addListener(l)
+        onDispose { player.removeListener(l); player.release() }
+    }
+
+    // Poll position only while the screen is showing and playing (cheap, 4 Hz).
+    LaunchedEffect(playing, scrubbing) {
+        while (playing && !scrubbing) { position = player.currentPosition; delay(250) }
+        position = player.currentPosition
+    }
+    // Auto-hide controls after 3 s of no interaction while playing.
+    LaunchedEffect(controls, playing, lastTouch) {
+        if (controls && playing) { delay(3000); controls = false }
+    }
+
+    fun setFullscreen(on: Boolean) {
+        fullscreen = on
+        val a = activity ?: return
+        a.requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        val c = WindowCompat.getInsetsController(a.window, a.window.decorView)
+        c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (on) c.hide(WindowInsetsCompat.Type.systemBars()) else c.show(WindowInsetsCompat.Type.systemBars())
+    }
+    DisposableEffect(Unit) { onDispose { if (fullscreen) setFullscreen(false) } }
+    BackHandler { if (fullscreen) setFullscreen(false) else onBack() }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)
+        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { controls = !controls; lastTouch = System.currentTimeMillis() }) {
+        AndroidView(
+            factory = { PlayerView(it).apply { this.player = player; useController = false; setShutterBackgroundColor(android.graphics.Color.BLACK) } },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut()) {
+            Box(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent))).statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RoundIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") { if (fullscreen) setFullscreen(false) else onBack() }
+                    Text(item.file.nameWithoutExtension, style = Type.Label, color = Color.White, modifier = Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 1)
+                    RoundIcon(if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, if (fullscreen) "Exit full screen" else "Full screen") { setFullscreen(!fullscreen) }
+                }
+                Column(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))))
+                        .navigationBarsPadding().padding(horizontal = 18.dp).padding(bottom = 14.dp, top = 24.dp),
+                ) {
+                    val total = duration.coerceAtLeast(1L)
+                    Slider(
+                        value = if (scrubbing) scrubTo else (position.toFloat() / total).coerceIn(0f, 1f),
+                        onValueChange = { scrubbing = true; scrubTo = it; lastTouch = System.currentTimeMillis() },
+                        onValueChangeFinished = { player.seekTo((scrubTo * total).toLong()); position = (scrubTo * total).toLong(); scrubbing = false },
+                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = IR.Primary, inactiveTrackColor = Color(0x33FFFFFF)),
+                    )
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(fmtDur(if (scrubbing) (scrubTo * total).toLong() else position), color = IR.TextSoft, style = Type.Caption, modifier = Modifier.weight(1f))
+                        Text(fmtDur(duration), color = IR.TextSoft, style = Type.Caption)
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        RoundIcon(if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, if (muted) "Unmute" else "Mute") { muted = !muted; player.volume = if (muted) 0f else 1f }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RoundIcon(Icons.Rounded.Replay5, "Back 5 seconds") { player.seekTo((player.currentPosition - 5000).coerceAtLeast(0)); position = player.currentPosition }
+                            Box(Modifier.size(64.dp).clip(CircleShape).background(IR.Primary)
+                                .clickable(onClickLabel = if (playing) "Pause" else "Play") {
+                                    if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+                                    if (playing) player.pause() else player.play(); lastTouch = System.currentTimeMillis()
+                                }, contentAlignment = Alignment.Center) {
+                                Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(32.dp))
+                            }
+                            RoundIcon(Icons.Rounded.Forward5, "Forward 5 seconds") { player.seekTo((player.currentPosition + 5000).coerceAtMost(duration)); position = player.currentPosition }
+                        }
+                        Box(Modifier.width(48.dp))
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        IRButton("Share", { shareFiles(ctx, listOf(item)) }, Modifier.weight(1f), BtnKind.Secondary)
+                        IRButton("Delete", { confirmDelete = true; player.pause() }, Modifier.weight(1f), BtnKind.Danger)
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmDelete) AlertDialog(
+        containerColor = IR.SurfaceHi, onDismissRequest = { confirmDelete = false },
+        title = { Text("Delete this replay?") }, text = { Text(item.file.name) },
+        confirmButton = { TextButton({ player.release(); lib.delete(item); confirmDelete = false; onBack() }) { Text("Delete", color = IR.Danger) } },
+        dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun RoundIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    IconButton(onClick, Modifier.size(48.dp).clip(CircleShape).background(Color(0x1FFFFFFF))) {
+        Icon(icon, label, tint = Color.White)
+    }
+}
