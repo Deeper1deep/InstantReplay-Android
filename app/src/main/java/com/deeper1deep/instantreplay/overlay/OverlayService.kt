@@ -163,6 +163,9 @@ class OverlayService : Service() {
         cell(styled("2 min", "#1D2132", "#EEF0FA", false) { RecorderService.save(this, 120) })
         cell(styled("5 min", "#1D2132", "#EEF0FA", false) { RecorderService.save(this, 300) })
         p.addView(grid)
+        p.addView(styled("Replay Timeline", "#1D2132", "#8F9BFF", true) {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_TIMELINE))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun small(b: Button) = row.addView(b, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
         small(styled("Open app", "#00000000", "#B7BDD6", false) {

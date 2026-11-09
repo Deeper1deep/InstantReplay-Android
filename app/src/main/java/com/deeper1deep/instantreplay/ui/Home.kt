@@ -31,6 +31,8 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Timeline
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -154,6 +156,12 @@ fun HomeScreen(
                 }
             }
 
+            // ---- Tools
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ToolCard("Replay Timeline", if (state.recording) "Pick any moment in the buffer" else "Start recording first", Icons.Rounded.Timeline, state.recording, Modifier.weight(1f)) { onNav(Route.Timeline) }
+                ToolCard("Video editor", "Trim a saved clip", Icons.Rounded.ContentCut, true, Modifier.weight(1f)) { onNav(Route.Library) }
+            }
+
             state.message?.let { Notice(it, IR.Warn) }
             if (state.blackScreenHint) Notice("No new frames are arriving. The current app may block screen capture (DRM / FLAG_SECURE), which shows a black screen. This cannot be bypassed.", IR.Warn)
 
@@ -220,6 +228,17 @@ fun HomeScreen(
 }
 
 internal fun formatClock(seconds: Int): String = "%d:%02d".format(seconds / 60, seconds % 60)
+
+@Composable
+private fun ToolCard(title: String, sub: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    IRCard(modifier.pressable(enabled = enabled, onClick = onClick)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, null, tint = if (enabled) IR.PrimaryText else IR.TextDim, modifier = Modifier.size(22.dp))
+            Text(title, style = Type.Label, color = if (enabled) IR.Text else IR.TextDim)
+            Text(sub, style = Type.Caption, color = IR.TextDim)
+        }
+    }
+}
 
 @Composable
 private fun PermRow(title: String, subtitle: String, ok: Boolean, onGrant: () -> Unit) {

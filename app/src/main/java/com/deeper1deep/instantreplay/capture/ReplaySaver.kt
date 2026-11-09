@@ -61,6 +61,7 @@ object ReplaySaver {
                         skipBeforeUs = maxOf(0L, ex.sampleTime)
                         ex.unselectTrack(vIdx)
                     }
+                    val endUs = if (i == plan.segments.lastIndex && plan.trimEndMs != null) plan.trimEndMs * 1000L else Long.MAX_VALUE
                     var segMax = 0L
                     for ((idx, track) in listOf(vIdx to vTrack, aIdx to aTrack)) {
                         if (idx < 0 || track < 0) continue
@@ -71,6 +72,7 @@ object ReplaySaver {
                             val size = ex.readSampleData(buf, 0)
                             if (size < 0) break
                             val t = ex.sampleTime
+                            if (t > endUs) break
                             if (t >= skipBeforeUs) {
                                 val flags = if ((ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
                                 info.set(0, size, t - skipBeforeUs + offsetUs, flags)

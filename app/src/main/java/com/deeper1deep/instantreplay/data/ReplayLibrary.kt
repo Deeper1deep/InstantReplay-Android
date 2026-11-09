@@ -8,6 +8,7 @@ data class ReplayItem(val file: File, val durationMs: Long, val sizeBytes: Long,
 
 /** Saved clips live in filesDir/replays, which the rolling-buffer pruner never touches. */
 class ReplayLibrary(private val context: Context) {
+    private val meta by lazy { ClipMetaStore.of(context) }
     val dir: File get() = File(context.filesDir, "replays").also { it.mkdirs() }
     val bufferDir: File get() = File(context.cacheDir, "buffer").also { it.mkdirs() }
 
@@ -23,10 +24,10 @@ class ReplayLibrary(private val context: Context) {
         if (clean.isEmpty()) return null
         val target = File(dir, "$clean.mp4")
         if (target.exists()) return null
-        return if (item.file.renameTo(target)) target else null
+        return if (item.file.renameTo(target)) { meta.rename(item.file.name, target.name); target } else null
     }
 
-    fun delete(item: ReplayItem) = item.file.delete()
+    fun delete(item: ReplayItem): Boolean = item.file.delete().also { if (it) meta.remove(item.file.name) }
 
     private fun duration(f: File): Long = runCatching {
         val r = MediaMetadataRetriever()

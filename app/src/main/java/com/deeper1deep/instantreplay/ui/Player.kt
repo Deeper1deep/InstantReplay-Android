@@ -67,7 +67,7 @@ import com.deeper1deep.instantreplay.data.ReplayLibrary
 import kotlinx.coroutines.delay
 
 @Composable
-fun PlayerScreen(item: ReplayItem, onBack: () -> Unit) {
+fun PlayerScreen(item: ReplayItem, onBack: () -> Unit, onEdit: (ReplayItem) -> Unit = {}) {
     val ctx = LocalContext.current
     val activity = ctx as? Activity
     val lib = remember { ReplayLibrary(ctx) }
@@ -173,6 +173,7 @@ fun PlayerScreen(item: ReplayItem, onBack: () -> Unit) {
                         Box(Modifier.width(48.dp))
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        IRButton("Edit", { player.pause(); onEdit(item) }, Modifier.weight(1f).height(48.dp), BtnKind.Primary)
                         IRButton("Share", { shareFiles(ctx, listOf(item)) }, Modifier.weight(1f).height(48.dp), BtnKind.Secondary)
                         IRButton("Delete", { confirmDelete = true; player.pause() }, Modifier.weight(1f).height(48.dp), BtnKind.Danger)
                     }

@@ -23,6 +23,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,8 @@ import com.deeper1deep.instantreplay.ui.PlayerScreen
 import com.deeper1deep.instantreplay.ui.SettingsScreen
 import com.deeper1deep.instantreplay.ui.StorageScreen
 import com.deeper1deep.instantreplay.ui.Tab
+import com.deeper1deep.instantreplay.ui.TimelineScreen
+import com.deeper1deep.instantreplay.ui.EditorScreen
 import com.deeper1deep.instantreplay.ui.rememberReduceMotion
 
 sealed interface Route {
@@ -53,12 +56,28 @@ sealed interface Route {
     data object Settings : Route
     data object Storage : Route
     data object About : Route
+    data object Timeline : Route
+    data class Editor(val item: ReplayItem) : Route
     data class Player(val item: ReplayItem) : Route
 }
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_OPEN = "open"
+        const val OPEN_TIMELINE = "timeline"
+        /** Set by the overlay (or a new intent) to ask the UI to jump to a screen. */
+        val pendingOpen = mutableStateOf<String?>(null)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingOpen.value = intent.getStringExtra(EXTRA_OPEN)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) pendingOpen.value = intent?.getStringExtra(EXTRA_OPEN)
         val bar = IR.Bg.toArgb()
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(bar), navigationBarStyle = SystemBarStyle.dark(bar))
         setContent { IRTheme { App() } }
@@ -82,20 +101,27 @@ private fun App() {
         ctx.startActivity(Intent(ctx, ProjectionRequestActivity::class.java))
     }
     fun play(i: ReplayItem, from: Route) { cameFrom = from; route = Route.Player(i) }
+    fun edit(i: ReplayItem, from: Route) { cameFrom = from; route = Route.Editor(i) }
+
+    val pending by MainActivity.pendingOpen
+    LaunchedEffect(pending) {
+        if (pending == MainActivity.OPEN_TIMELINE) route = Route.Timeline
+        if (pending != null) MainActivity.pendingOpen.value = null
+    }
 
     BackHandler(enabled = route != Route.Home) {
         route = when (route) {
-            is Route.Player -> cameFrom
+            is Route.Player, is Route.Editor -> cameFrom
             Route.Storage, Route.About -> Route.Settings
             else -> Route.Home
         }
     }
 
     val tab: Tab? = when (route) {
-        Route.Home -> Tab.Home
+        Route.Home, Route.Timeline -> Tab.Home
         Route.Library -> Tab.Recordings
         Route.Settings, Route.Storage, Route.About -> Tab.Settings
-        is Route.Player -> null
+        is Route.Player, is Route.Editor -> null
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -118,8 +144,10 @@ private fun App() {
                         onRequestAudio = { audioPerm.launch(Manifest.permission.RECORD_AUDIO) },
                         onRequestNotifications = { if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) },
                     )
-                    Route.Library -> LibraryScreen(onPlay = { play(it, Route.Library) })
-                    is Route.Player -> PlayerScreen(r.item, onBack = { route = cameFrom })
+                    Route.Library -> LibraryScreen(onPlay = { play(it, Route.Library) }, onEdit = { edit(it, Route.Library) })
+                    is Route.Player -> PlayerScreen(r.item, onBack = { route = cameFrom }, onEdit = { edit(it, Route.Library) })
+                    Route.Timeline -> TimelineScreen(onBack = { route = Route.Home }, onOpenClip = { edit(it, Route.Library) }, onLibrary = { route = Route.Library })
+                    is Route.Editor -> EditorScreen(r.item, onBack = { route = cameFrom }, onSaved = { route = Route.Library })
                     Route.Settings -> SettingsScreen(
                         onOpenStorage = { route = Route.Storage }, onOpenAbout = { route = Route.About },
                         onRequestAudio = { audioPerm.launch(Manifest.permission.RECORD_AUDIO) },
