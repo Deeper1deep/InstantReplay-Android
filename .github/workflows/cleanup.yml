@@ -1,0 +1,37 @@
+name: Actions Cleanup
+
+# Daily housekeeping of Actions storage (artifacts, old runs, stale caches).
+# Uses only the built-in GITHUB_TOKEN with `actions: write` - no secrets, no PAT.
+# Safe to re-run any time; never touches Releases, source, secrets or the updates repo.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"   # 03:17 UTC daily (05:17 Cairo)
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only report what would be deleted"
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: actions-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - name: Clean artifacts, old runs and stale caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run == true }}
+        run: bash scripts/ci-cleanup.sh

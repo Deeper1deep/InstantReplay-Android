@@ -24,6 +24,9 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # only main writes the Gradle cache; PR/other refs just read it (stops cache pile-up)
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Version
         id: ver
@@ -72,7 +75,10 @@ jobs:
           cp "$APK" InstantReplay.apk
           sha256sum InstantReplay.apk | cut -d' ' -f1 > InstantReplay.apk.sha256
 
+      # Test APK is only needed for builds of main / manual runs, not for PRs.
+      # retention-days: 1 + overwrite keeps exactly one copy; cleanup.yml enforces it too.
       - uses: actions/upload-artifact@v4
+        if: ${{ github.event_name != 'pull_request' }}
         continue-on-error: true
         with:
           name: InstantReplay-apk
@@ -81,6 +87,8 @@ jobs:
             InstantReplay.apk.sha256
             app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
+          retention-days: 1
+          overwrite: true
 
   publish:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'publish' }}
