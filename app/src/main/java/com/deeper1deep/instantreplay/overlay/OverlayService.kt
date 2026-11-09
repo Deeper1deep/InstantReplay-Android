@@ -64,7 +64,7 @@ class OverlayService : Service() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun addBubble() {
-        val size = if (singleApp()) dp(48) else statusBarPx().coerceAtLeast(dp(24))
+        val size = if (singleApp()) dp(52) else statusBarPx().coerceAtLeast(dp(24))
         val tv = ImageView(this).apply {
             setImageResource(R.drawable.ic_overlay_replay)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
@@ -104,7 +104,7 @@ class OverlayService : Service() {
 
     private fun ring(hex: String) = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(Color.parseColor("#E6171A26"))
+        setColor(Color.parseColor("#FF171A26"))
         setStroke(dp(2), Color.parseColor(hex))
     }
 
@@ -133,7 +133,7 @@ class OverlayService : Service() {
         }
         val st = RecorderState.state.value
         p.addView(TextView(this).apply {
-            text = "● Recording · " + RecorderService.formatSecs(st.bufferedSeconds) + " buffered"
+            text = "Recording · " + RecorderService.formatSecs(st.bufferedSeconds) + " buffered"
             setTextColor(Color.parseColor("#2BE4A0")); textSize = 12f
             setPadding(dp(8), dp(4), dp(8), dp(8))
         })
@@ -142,7 +142,7 @@ class OverlayService : Service() {
             setTextColor(Color.parseColor(text))
             if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
             minHeight = dp(48); minimumHeight = dp(48)
-            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.parseColor(fill)) }
+            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.parseColor(fill)) }
             setOnTouchListener { v, e ->
                 when (e.action) {
                     MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start()
@@ -155,7 +155,7 @@ class OverlayService : Service() {
         val grid = GridLayout(this).apply { columnCount = 2 }
         fun cell(b: Button, bold: Boolean = false) {
             val lp = GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f))
-            lp.width = dp(108); lp.height = dp(48); lp.setMargins(dp(3), dp(3), dp(3), dp(3))
+            lp.width = dp(104); lp.height = dp(48); lp.setMargins(dp(3), dp(3), dp(3), dp(3))
             grid.addView(b, lp)
         }
         cell(styled("30 s", "#2BE4A0", "#04130D", true) { RecorderService.save(this, 30) })
@@ -165,7 +165,7 @@ class OverlayService : Service() {
         p.addView(grid)
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun small(b: Button) = row.addView(b, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
-        small(styled("Open", "#00000000", "#B7BDD6", false) {
+        small(styled("Open app", "#00000000", "#B7BDD6", false) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         })
         small(styled("Hide", "#00000000", "#B7BDD6", false) { prefs.overlayVisible = false; stopSelf() })
@@ -178,7 +178,7 @@ class OverlayService : Service() {
             layoutType(), WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
-            val panelW = dp(240)
+            val panelW = dp(232)
             x = (if (bp.x + bp.width + dp(8) + panelW <= sw) bp.x + bp.width + dp(8) else (bp.x - panelW - dp(8)).coerceAtLeast(dp(8)))
             y = if (singleApp()) bp.y else bp.height
         }

@@ -6,6 +6,9 @@ import android.provider.Settings
 import android.text.format.Formatter
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,9 +92,17 @@ fun HomeScreen(
         ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     @Suppress("UNUSED_VARIABLE") val tick = permTick
 
-    Page("Instant Replay", actions = {
-        Box(Modifier.clip(RoundedCornerShape(999.dp)).background(IR.Surface).padding(horizontal = 10.dp, vertical = 6.dp)) {
-            Text("v${BuildConfig.VERSION_NAME}", color = IR.TextDim, style = Type.Caption)
+    val missing = !overlayOk || (prefs.audioEnabled && !audioOk) || !notifOk
+
+    Page("Instant Replay", leading = {
+        Box(
+            Modifier.padding(end = 10.dp).size(34.dp).clip(RoundedCornerShape(11.dp))
+                .background(Brush.linearGradient(listOf(IR.Primary, IR.Violet))),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+    }, actions = {
+        Box(Modifier.clip(RoundedCornerShape(999.dp)).background(IR.Surface).border(1.dp, IR.OutlineSoft, RoundedCornerShape(999.dp)).padding(horizontal = 10.dp, vertical = 5.dp)) {
+            Text("v${BuildConfig.VERSION_NAME}", color = IR.TextDim, style = Type.Caption.copy(fontSize = 11.sp))
         }
     }) {
         Column(
@@ -99,14 +110,19 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // ---- Hero
+            val heroTint = if (state.recording) Color(0xFF10231F) else Color(0xFF14172A)
             Column(
                 Modifier.fillMaxWidth().clip(Shapes.Hero)
-                    .background(Brush.linearGradient(listOf(if (state.recording) IR.Rec.copy(alpha = 0.16f) else IR.Primary.copy(alpha = 0.2f), IR.Surface)))
+                    .background(Brush.linearGradient(listOf(heroTint, Color(0xFF0C1018)), start = androidx.compose.ui.geometry.Offset(0f, 0f), end = androidx.compose.ui.geometry.Offset(700f, 1100f)))
+                    .border(1.dp, Color(0xFF1E2433), Shapes.Hero)
                     .padding(22.dp).animateContentSize(),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatusDot(if (state.recording) IR.Rec else IR.TextDim, pulse = state.recording)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(18.dp).clip(CircleShape).background((if (state.recording) IR.Rec else IR.TextDim).copy(alpha = 0.18f)))
+                        StatusDot(if (state.recording) IR.Rec else IR.TextDim, pulse = state.recording)
+                    }
                     Text(
                         if (state.recording) "Rolling buffer active" else "Not recording",
                         color = if (state.recording) IR.Rec else IR.TextDim, style = Type.Label.copy(fontSize = 13.sp),
@@ -121,21 +137,19 @@ fun HomeScreen(
                     modifier = Modifier.semantics { contentDescription = if (state.recording) "Buffered ${state.bufferedSeconds} seconds" else "Buffer length ${prefs.bufferMinutes} minutes" },
                 )
                 Text(if (state.recording) "buffered and ready to save" else "will be kept once recording starts", color = IR.TextDim, style = Type.Body)
-                if (state.recording) {
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = { (state.bufferedSeconds / (prefs.bufferMinutes * 60f)).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
-                        color = IR.Rec, trackColor = IR.SurfaceHi,
-                    )
+                Spacer(Modifier.height(8.dp))
+                val frac = if (state.recording) (state.bufferedSeconds / (prefs.bufferMinutes * 60f)).coerceIn(0.02f, 1f) else 0f
+                Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)).background(Color(0xFF1B2030))) {
+                    if (frac > 0f) Box(Modifier.fillMaxWidth(frac).height(6.dp).clip(RoundedCornerShape(999.dp))
+                        .background(Brush.horizontalGradient(listOf(IR.Rec, IR.Primary))))
                 }
                 Spacer(Modifier.height(14.dp))
                 if (!state.recording) {
-                    IRButton("Start recording", onStart, Modifier.fillMaxWidth(), BtnKind.Primary, icon = Icons.Rounded.FiberManualRecord)
+                    IRButton("Start recording", onStart, Modifier.fillMaxWidth().height(52.dp), BtnKind.Primary, icon = Icons.Rounded.FiberManualRecord, shape = Shapes.HeroButton)
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        IRButton(if (state.saving) "Saving…" else "Save replay", { onSave(30) }, Modifier.weight(1f), BtnKind.Live, enabled = !state.saving, icon = Icons.Rounded.SaveAlt)
-                        IRButton("Stop", onStop, Modifier.width(96.dp), BtnKind.Danger, icon = Icons.Rounded.Stop)
+                        IRButton(if (state.saving) "Saving…" else "Save replay", { onSave(30) }, Modifier.weight(1f).height(52.dp), BtnKind.Live, enabled = !state.saving, icon = Icons.Rounded.SaveAlt, shape = Shapes.HeroButton)
+                        IRButton("", onStop, Modifier.size(52.dp), BtnKind.Secondary, icon = Icons.Rounded.Stop, shape = Shapes.HeroButton, iconOnly = true, description = "Stop recording")
                     }
                 }
             }
@@ -147,7 +161,7 @@ fun HomeScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 IRCard(Modifier.weight(1f)) {
                     Column(Modifier.padding(14.dp)) {
-                        Text("BUFFER", color = IR.TextDim, style = Type.Caption)
+                        Text("BUFFER", color = IR.TextDim, style = Type.Caption.copy(fontSize = 11.sp, letterSpacing = 0.4.sp))
                         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(1, 3, 5).forEach { m -> IRChip("${m}m", bufferMin == m) { bufferMin = m; prefs.bufferMinutes = m } }
                         }
@@ -179,29 +193,27 @@ fun HomeScreen(
                     }
                 }
             } else LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(recent, key = { it.file.name }) { item -> ClipTile(item, Modifier.width(150.dp)) { onPlay(item) } }
-            }
-
-            // ---- Floating control + permissions
-            IRCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 16.dp)) {
-                    SettingRow("Floating button", if (prefs.overlayEnabled) "Shown while recording" else "Hidden", onClick = { onNav(Route.Settings) }) {
-                        Text("Settings", color = IR.PrimaryText, style = Type.Label.copy(fontSize = 13.sp))
-                    }
+                items(recent.take(5), key = { it.file.name }) { item -> ClipTile(item, Modifier.width(150.dp), compact = true) { onPlay(item) } }
+                if (count > 5) item {
+                    Box(
+                        Modifier.width(132.dp).height(80.dp).clip(RoundedCornerShape(16.dp))
+                            .border(1.dp, IR.Outline, RoundedCornerShape(16.dp)).clickableNav { onNav(Route.Library) },
+                        contentAlignment = Alignment.Center,
+                    ) { Text("+${count - 5}", color = IR.TextDim, style = Type.Heading) }
                 }
             }
-            IRCard(Modifier.fillMaxWidth()) {
+
+            // ---- Permissions: only when something is missing
+            if (missing) IRCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    Text("Permissions", style = Type.Heading, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
-                    PermRow("Display over other apps", "Needed for the floating button", overlayOk, onRequestOverlay)
-                    Divider()
-                    PermRow("Device audio", "Microphone permission enables audio capture", audioOk || !prefs.audioEnabled, onRequestAudio)
-                    Divider()
-                    PermRow("Notifications", "Recording status and quick actions", notifOk, onRequestNotifications)
+                    Text("Needs your attention", style = Type.Heading, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+                    if (!overlayOk) { PermRow("Display over other apps", "Needed for the floating button", false, onRequestOverlay) }
+                    if (prefs.audioEnabled && !audioOk) { PermRow("Device audio", "Microphone permission enables audio capture", false, onRequestAudio) }
+                    if (!notifOk) { PermRow("Notifications", "Recording status and quick actions", false, onRequestNotifications) }
                 }
             }
             if (!state.recording && android.os.Build.VERSION.SDK_INT >= 34 && prefs.singleAppCapture) {
-                Notice("Tip: choose “A single app” in the next system dialog to keep the floating button out of your clips.", IR.PrimaryText, icon = true)
+                Notice("Tip: choose “A single app” in the next system dialog to keep the floating button out of your clips.", IR.Warn, icon = true)
             }
         }
     }
@@ -220,7 +232,7 @@ private fun PermRow(title: String, subtitle: String, ok: Boolean, onGrant: () ->
 @Composable
 internal fun Notice(text: String, tint: Color, icon: Boolean = false) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(IR.SurfaceHi).padding(14.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(tint.copy(alpha = 0.10f)).border(1.dp, tint.copy(alpha = 0.25f), RoundedCornerShape(16.dp)).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(Icons.Rounded.Info, null, tint = tint, modifier = Modifier.size(20.dp))

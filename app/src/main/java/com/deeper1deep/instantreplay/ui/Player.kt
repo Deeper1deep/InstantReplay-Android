@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,8 +36,6 @@ import androidx.compose.material.icons.rounded.Forward5
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -130,6 +129,11 @@ fun PlayerScreen(item: ReplayItem, onBack: () -> Unit) {
 
         AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize()) {
+                Box(Modifier.align(Alignment.Center).size(68.dp).clip(CircleShape).background(Color(0x29FFFFFF))
+                    .clickable(onClickLabel = if (playing) "Pause" else "Play") { if (player.playbackState == Player.STATE_ENDED) player.seekTo(0); if (playing) player.pause() else player.play(); lastTouch = System.currentTimeMillis() },
+                    contentAlignment = Alignment.Center) {
+                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(34.dp))
+                }
                 Row(
                     Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent))).statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -143,11 +147,11 @@ fun PlayerScreen(item: ReplayItem, onBack: () -> Unit) {
                         .navigationBarsPadding().padding(horizontal = 18.dp).padding(bottom = 14.dp, top = 24.dp),
                 ) {
                     val total = duration.coerceAtLeast(1L)
-                    Slider(
+                    IRSlider(
                         value = if (scrubbing) scrubTo else (position.toFloat() / total).coerceIn(0f, 1f),
-                        onValueChange = { scrubbing = true; scrubTo = it; lastTouch = System.currentTimeMillis() },
-                        onValueChangeFinished = { player.seekTo((scrubTo * total).toLong()); position = (scrubTo * total).toLong(); scrubbing = false },
-                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = IR.Primary, inactiveTrackColor = Color(0x33FFFFFF)),
+                        onChange = { scrubbing = true; scrubTo = it; lastTouch = System.currentTimeMillis() },
+                        range = 0f..1f, modifier = Modifier.fillMaxWidth(),
+                        onFinished = { player.seekTo((scrubTo * total).toLong()); position = (scrubTo * total).toLong(); scrubbing = false },
                     )
                     Row(Modifier.fillMaxWidth()) {
                         Text(fmtDur(if (scrubbing) (scrubTo * total).toLong() else position), color = IR.TextSoft, style = Type.Caption, modifier = Modifier.weight(1f))
@@ -157,7 +161,7 @@ fun PlayerScreen(item: ReplayItem, onBack: () -> Unit) {
                         RoundIcon(if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, if (muted) "Unmute" else "Mute") { muted = !muted; player.volume = if (muted) 0f else 1f }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             RoundIcon(Icons.Rounded.Replay5, "Back 5 seconds") { player.seekTo((player.currentPosition - 5000).coerceAtLeast(0)); position = player.currentPosition }
-                            Box(Modifier.size(64.dp).clip(CircleShape).background(IR.Primary)
+                            Box(Modifier.size(60.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).background(IR.Primary)
                                 .clickable(onClickLabel = if (playing) "Pause" else "Play") {
                                     if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
                                     if (playing) player.pause() else player.play(); lastTouch = System.currentTimeMillis()
@@ -169,8 +173,8 @@ fun PlayerScreen(item: ReplayItem, onBack: () -> Unit) {
                         Box(Modifier.width(48.dp))
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        IRButton("Share", { shareFiles(ctx, listOf(item)) }, Modifier.weight(1f), BtnKind.Secondary)
-                        IRButton("Delete", { confirmDelete = true; player.pause() }, Modifier.weight(1f), BtnKind.Danger)
+                        IRButton("Share", { shareFiles(ctx, listOf(item)) }, Modifier.weight(1f).height(48.dp), BtnKind.Secondary)
+                        IRButton("Delete", { confirmDelete = true; player.pause() }, Modifier.weight(1f).height(48.dp), BtnKind.Danger)
                     }
                 }
             }
@@ -187,7 +191,7 @@ fun PlayerScreen(item: ReplayItem, onBack: () -> Unit) {
 
 @Composable
 private fun RoundIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    IconButton(onClick, Modifier.size(48.dp).clip(CircleShape).background(Color(0x1FFFFFFF))) {
+    IconButton(onClick, Modifier.size(48.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(Color(0x1FFFFFFF))) {
         Icon(icon, label, tint = Color.White)
     }
 }

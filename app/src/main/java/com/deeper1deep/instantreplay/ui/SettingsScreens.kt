@@ -27,8 +27,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.deeper1deep.instantreplay.BuildConfig
@@ -80,17 +80,14 @@ private fun <T> DropdownRow(title: String, subtitle: String, options: List<T>, s
 
 @Composable
 private fun LabeledSlider(title: String, subtitle: String, valueLabel: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Column(Modifier.padding(vertical = 10.dp)) {
+    Column(Modifier.padding(vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) { Text(title, style = Type.Label); Text(subtitle, color = IR.TextDim, style = Type.Caption) }
             Text(valueLabel, color = IR.PrimaryText, style = Type.Label)
         }
-        Slider(value, onChange, valueRange = range,
-            colors = SliderDefaults.colors(thumbColor = Color_White, activeTrackColor = IR.Primary, inactiveTrackColor = IR.Outline))
+        IRSlider(value, onChange, range, Modifier.fillMaxWidth().padding(top = 4.dp))
     }
 }
-
-private val Color_White = androidx.compose.ui.graphics.Color.White
 
 @Composable
 private fun PermStatus(ok: Boolean, onGrant: () -> Unit) {
@@ -98,6 +95,7 @@ private fun PermStatus(ok: Boolean, onGrant: () -> Unit) {
     else IRButton("Grant", onGrant, Modifier.height(44.dp), BtnKind.Secondary)
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onOpenStorage: () -> Unit, onOpenAbout: () -> Unit, onRequestAudio: () -> Unit, onRequestNotifications: () -> Unit) {
     val ctx = LocalContext.current
@@ -120,6 +118,11 @@ fun SettingsScreen(onOpenStorage: () -> Unit, onOpenAbout: () -> Unit, onRequest
     val audioOk = ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     val notifOk = android.os.Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    var sheet by remember { mutableStateOf(false) }
+    var storageBytes by remember { mutableStateOf(0L) }
+    val lib = remember { ReplayLibrary(ctx) }
+    LaunchedEffect(Unit) { storageBytes = withContext(Dispatchers.IO) { lib.totalBytes() } }
+
     Page("Settings") {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Text("Changes apply the next time recording starts.", color = IR.TextDim, style = Type.Caption, modifier = Modifier.padding(start = 4.dp))
@@ -134,24 +137,18 @@ fun SettingsScreen(onOpenStorage: () -> Unit, onOpenAbout: () -> Unit, onRequest
                 }
             }
 
-            SettingsGroup("Video quality") {
-                Text("Resolution", style = Type.Label, modifier = Modifier.padding(top = 12.dp, bottom = 10.dp))
-                ChipRow(Quality.entries, quality, { it.label }) { quality = it; p.quality = it }
+            SettingsGroup("Video & audio") {
+                SettingRow("Quality", "Resolution, frame rate, compression", onClick = { sheet = true }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${quality.label} · $fps fps · ${comp.label}", color = IR.PrimaryText, style = Type.Caption)
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = IR.TextDim)
+                    }
+                }
                 Divider()
-                Text("Frame rate", style = Type.Label, modifier = Modifier.padding(top = 12.dp))
-                Text("60 fps depends on the device and the source", color = IR.TextDim, style = Type.Caption, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
-                ChipRow(Prefs.FPS_CHOICES, fps, { "$it fps" }) { fps = it; p.fps = it }
-                Divider()
-                DropdownRow("Compression", "Smaller files or sharper video", Compression.entries, comp, { it.label }) { comp = it; p.compression = it }
-                Divider()
-                ToggleRow("Light mode", "720p, max 30 fps. Gentler on mid-range phones", light) { light = it; p.lightMode = it }
-            }
-
-            SettingsGroup("Audio") {
                 ToggleRow("Record device audio", "Some apps block audio capture and will record silently", audio) { audio = it; p.audioEnabled = it }
             }
 
-            SettingsGroup("Floating controls") {
+            SettingsGroup("Floating control") {
                 ToggleRow("Show floating button", "Save clips from any app", overlay) { overlay = it; p.overlayEnabled = it; if (it) p.overlayVisible = true }
                 Divider()
                 ToggleRow("Record a single app", "Android 14+. Pick “A single app” in the system dialog and the button stays out of your clips", single) { single = it; p.singleAppCapture = it }
@@ -169,19 +166,41 @@ fun SettingsScreen(onOpenStorage: () -> Unit, onOpenAbout: () -> Unit, onRequest
                 SettingRow("Device audio", "Microphone permission enables audio capture") { PermStatus(audioOk, onRequestAudio) }
                 Divider()
                 SettingRow("Notifications", "Recording status and quick actions") { PermStatus(notifOk, onRequestNotifications) }
-            }
-
-            SettingsGroup("Notifications") {
+                Divider()
                 SettingRow("Notification settings", "Choose how saved-replay alerts behave", onClick = {
                     ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
                 }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = IR.TextDim) }
             }
 
-            SettingsGroup("Storage & app") {
-                SettingRow("Storage management", "See what’s using space and clear clips", onClick = onOpenStorage) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = IR.TextDim) }
+            SettingsGroup("App") {
+                SettingRow("Storage", "See what’s using space and clear clips", onClick = onOpenStorage) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(Formatter.formatShortFileSize(ctx, storageBytes), color = IR.TextDim, style = Type.Caption)
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = IR.TextDim)
+                    }
+                }
                 Divider()
-                SettingRow("About & updates", "Version ${BuildConfig.VERSION_NAME}", onClick = onOpenAbout) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = IR.TextDim) }
+                SettingRow("About & updates", "Check for a new version", onClick = onOpenAbout) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("v${BuildConfig.VERSION_NAME}", color = IR.TextDim, style = Type.Caption)
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = IR.TextDim)
+                    }
+                }
             }
+        }
+    }
+
+    if (sheet) ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = IR.SurfaceHi, contentColor = IR.Text) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+            Text("Quality", style = Type.Title.copy(fontSize = 20.sp))
+            Text("Resolution", style = Type.Label, modifier = Modifier.padding(top = 16.dp, bottom = 10.dp))
+            ChipRow(Quality.entries, quality, { it.label }) { quality = it; p.quality = it }
+            Text("Frame rate", style = Type.Label)
+            Text("60 fps depends on the device and the source", color = IR.TextDim, style = Type.Caption, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+            ChipRow(Prefs.FPS_CHOICES, fps, { "$it fps" }) { fps = it; p.fps = it }
+            Text("Compression", style = Type.Label, modifier = Modifier.padding(bottom = 10.dp))
+            ChipRow(Compression.entries, comp, { it.label }) { comp = it; p.compression = it }
+            ToggleRow("Light mode", "720p, max 30 fps. Gentler on mid-range phones", light) { light = it; p.lightMode = it }
         }
     }
 }

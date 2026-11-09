@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
@@ -51,6 +52,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.material3.ProvideTextStyle
+import com.deeper1deep.instantreplay.R
 
 /** Color tokens. Semantic names; every screen reads from here only. */
 object IR {
@@ -78,18 +88,26 @@ object Sp {
 object Shapes {
     val Chip = RoundedCornerShape(12.dp)
     val Button = RoundedCornerShape(16.dp)
+    val HeroButton = RoundedCornerShape(18.dp)
     val Card = RoundedCornerShape(22.dp)
     val Hero = RoundedCornerShape(28.dp)
 }
 
-/** Type scale. */
+/** Inter (variable) bundled in res/font; weights resolved through font variations. */
+val Inter = FontFamily(
+    listOf(400, 500, 600, 700).map { w ->
+        Font(R.font.inter, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+    },
+)
+
+/** Type scale (matches the design board). */
 object Type {
-    val Display = TextStyle(fontSize = 44.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.5).sp)
-    val Title = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
-    val Heading = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-    val Label = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-    val Body = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Normal)
-    val Caption = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal)
+    val Display = TextStyle(fontFamily = Inter, fontSize = 44.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.5).sp)
+    val Title = TextStyle(fontFamily = Inter, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+    val Heading = TextStyle(fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    val Label = TextStyle(fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    val Body = TextStyle(fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight.Normal)
+    val Caption = TextStyle(fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.Normal)
 }
 
 private val scheme = darkColorScheme(
@@ -103,7 +121,9 @@ private val scheme = darkColorScheme(
 
 @Composable
 fun IRTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = scheme) {
-    Surface(modifier = Modifier.fillMaxSize(), color = IR.Bg, contentColor = IR.Text, content = content)
+    Surface(modifier = Modifier.fillMaxSize(), color = IR.Bg, contentColor = IR.Text) {
+        ProvideTextStyle(TextStyle(fontFamily = Inter), content)
+    }
 }
 
 /** True when the user turned system animations off; decorative motion is skipped. */
@@ -129,31 +149,35 @@ fun Modifier.pressable(enabled: Boolean = true, onClick: () -> Unit): Modifier {
     return this.scale(s).clickable(interactionSource = src, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
 }
 
-enum class BtnKind { Primary, Live, Secondary, Danger }
+enum class BtnKind { Primary, Live, Secondary, Danger, Ghost }
 
 @Composable
 fun IRButton(
     text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     kind: BtnKind = BtnKind.Primary, enabled: Boolean = true, icon: ImageVector? = null,
+    shape: androidx.compose.ui.graphics.Shape = Shapes.Button,
+    iconOnly: Boolean = false, description: String? = null,
 ) {
     val (bg, fg, border) = when (kind) {
         BtnKind.Primary -> Triple(IR.Primary, Color.White, null)
         BtnKind.Live -> Triple(IR.Rec, Color(0xFF04130D), null)
         BtnKind.Secondary -> Triple(IR.Surface, IR.Text, IR.Outline)
         BtnKind.Danger -> Triple(IR.Danger.copy(alpha = 0.14f), IR.Danger, null)
+        BtnKind.Ghost -> Triple(Color.Transparent, IR.Text, null)
     }
     Row(
         modifier
             .defaultMinSize(minHeight = 52.dp)
-            .clip(Shapes.Button)
+            .clip(shape)
             .background(if (enabled) bg else bg.copy(alpha = 0.4f))
-            .then(if (border != null) Modifier.border(BorderStroke(1.dp, border), Shapes.Button) else Modifier)
+            .then(if (border != null) Modifier.border(BorderStroke(1.dp, border), shape) else Modifier)
             .pressable(enabled, onClick)
-            .padding(horizontal = 20.dp),
+            .semantics { if (description != null) contentDescription = description }
+            .padding(horizontal = if (iconOnly) 0.dp else 20.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) { Icon(icon, null, tint = fg, modifier = Modifier.size(20.dp)); androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp)) }
-        Text(text, color = fg, style = Type.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (icon != null) { Icon(icon, description, tint = fg, modifier = Modifier.size(20.dp)); if (!iconOnly) androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp)) }
+        if (!iconOnly) Text(text, color = fg, style = Type.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -163,7 +187,8 @@ fun IRChip(text: String, selected: Boolean, onClick: () -> Unit) {
         Modifier
             .defaultMinSize(minHeight = 40.dp)
             .clip(Shapes.Chip)
-            .background(if (selected) IR.Primary else IR.SurfaceHi)
+            .background(if (selected) IR.Primary else IR.Surface)
+            .then(if (selected) Modifier else Modifier.border(1.dp, IR.Outline, Shapes.Chip))
             .pressable(onClick = onClick)
             .semantics { stateDescription = if (selected) "Selected" else "Not selected" }
             .padding(horizontal = 14.dp),
@@ -225,15 +250,37 @@ fun SettingRow(
     }
 }
 
+/** 48x28 pill switch with a 22 dp thumb, as drawn on the design board. */
+@Composable
+fun IRSwitch(checked: Boolean) {
+    val reduce = rememberReduceMotion()
+    val x by animateFloatAsState(if (checked) 1f else 0f, if (reduce) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(160), label = "sw")
+    Box(
+        Modifier.width(48.dp).height(28.dp).clip(RoundedCornerShape(14.dp)).background(if (checked) IR.Primary else IR.Outline),
+    ) {
+        Box(Modifier.offset(x = (3 + 20 * x).dp, y = 3.dp).size(22.dp).clip(CircleShape).background(if (checked) Color.White else IR.TextDim))
+    }
+}
+
 @Composable
 fun ToggleRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) =
     SettingRow(title, subtitle, onClick = { onChange(!checked) }) {
-        Switch(
-            checked, null,
-            colors = SwitchDefaults.colors(checkedTrackColor = IR.Primary, checkedThumbColor = Color.White,
-                uncheckedTrackColor = IR.SurfaceHi, uncheckedThumbColor = IR.TextDim, uncheckedBorderColor = IR.Outline),
-        )
+        Box(Modifier.semantics { stateDescription = if (checked) "On" else "Off" }) { IRSwitch(checked) }
     }
+
+/** 4 dp track, 16 dp white thumb (design board). */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun IRSlider(value: Float, onChange: (Float) -> Unit, range: ClosedFloatingPointRange<Float>, modifier: Modifier = Modifier, onFinished: (() -> Unit)? = null) {
+    Slider(
+        value, onChange, modifier, valueRange = range, onValueChangeFinished = onFinished,
+        thumb = { Box(Modifier.size(16.dp).clip(CircleShape).background(Color.White)) },
+        track = { st ->
+            SliderDefaults.Track(st, Modifier.height(4.dp), colors = SliderDefaults.colors(activeTrackColor = IR.Primary, inactiveTrackColor = IR.Outline),
+                thumbTrackGapSize = 0.dp, trackInsideCornerSize = 0.dp, drawStopIndicator = null)
+        },
+    )
+}
 
 @Composable
 fun RowScope.Hairline() = Unit

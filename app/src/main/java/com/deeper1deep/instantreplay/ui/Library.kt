@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -67,6 +68,20 @@ import java.text.DateFormat
 import java.util.Date
 
 enum class SortBy(val label: String) { Newest("Newest"), Largest("Largest"), Longest("Longest") }
+
+internal fun friendlyWhen(ms: Long): String {
+    val now = java.util.Calendar.getInstance()
+    val t = java.util.Calendar.getInstance().apply { timeInMillis = ms }
+    val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(Date(ms))
+    val sameDay = now.get(java.util.Calendar.YEAR) == t.get(java.util.Calendar.YEAR) && now.get(java.util.Calendar.DAY_OF_YEAR) == t.get(java.util.Calendar.DAY_OF_YEAR)
+    now.add(java.util.Calendar.DAY_OF_YEAR, -1)
+    val yest = now.get(java.util.Calendar.YEAR) == t.get(java.util.Calendar.YEAR) && now.get(java.util.Calendar.DAY_OF_YEAR) == t.get(java.util.Calendar.DAY_OF_YEAR)
+    return when {
+        sameDay -> "Today $time"
+        yest -> "Yesterday $time"
+        else -> java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault()).format(Date(ms))
+    }
+}
 
 internal fun fmtDur(ms: Long): String {
     val s = ms / 1000
@@ -98,7 +113,7 @@ private fun rememberThumb(item: ReplayItem): Bitmap? {
 @Composable
 fun ClipTile(
     item: ReplayItem, modifier: Modifier = Modifier, selected: Boolean = false,
-    onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null, compact: Boolean = false, onClick: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val thumb = rememberThumb(item)
@@ -109,9 +124,9 @@ fun ClipTile(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .semantics { this.selected = selected; contentDescription = "${item.file.nameWithoutExtension}, ${fmtDur(item.durationMs)}" },
     ) {
-        Box(Modifier.fillMaxWidth().height(92.dp).background(IR.SurfaceHi)) {
+        Box(Modifier.fillMaxWidth().height(if (compact) 80.dp else 96.dp).background(IR.SurfaceHi)) {
             if (thumb != null) Image(thumb.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.align(Alignment.Center).size(36.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(0x33FFFFFF)), contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.Center).size(36.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(0x24FFFFFF)), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.PlayArrow, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(20.dp))
             }
             Text(fmtDur(item.durationMs), color = androidx.compose.ui.graphics.Color.White, style = Type.Caption.copy(fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp)),
@@ -122,7 +137,7 @@ fun ClipTile(
         }
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(item.file.nameWithoutExtension, style = Type.Label.copy(fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${Formatter.formatShortFileSize(ctx, item.sizeBytes)} · ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.savedAtMs))}",
+            Text("${Formatter.formatShortFileSize(ctx, item.sizeBytes)} · ${friendlyWhen(item.savedAtMs)}",
                 color = IR.TextDim, style = Type.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
     }
@@ -131,7 +146,7 @@ fun ClipTile(
 @Composable
 private fun SkeletonTile() {
     Column(Modifier.clip(RoundedCornerShape(20.dp)).background(IR.Surface).border(1.dp, IR.OutlineSoft, RoundedCornerShape(20.dp))) {
-        Box(Modifier.fillMaxWidth().height(92.dp).background(IR.SurfaceHi))
+        Box(Modifier.fillMaxWidth().height(96.dp).background(IR.SurfaceHi))
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(Modifier.fillMaxWidth(0.7f).height(12.dp).clip(RoundedCornerShape(4.dp)).background(IR.SurfaceHi))
             Box(Modifier.fillMaxWidth(0.5f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(IR.SurfaceHi))
@@ -186,7 +201,9 @@ fun LibraryScreen(onPlay: (ReplayItem) -> Unit) {
 
     Page(if (selecting) "${selection.size} selected" else "Recordings", actions = {
         if (selecting) IconButton({ selecting = false; selection = emptySet() }, Modifier.size(48.dp)) { Icon(Icons.Rounded.Close, "Cancel selection") }
-        else if (items.isNotEmpty()) IconButton({ selecting = true }, Modifier.size(48.dp)) { Icon(Icons.Rounded.Checklist, "Select clips") }
+        else if (items.isNotEmpty()) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            IconButton({ selecting = true }, Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, IR.Outline, RoundedCornerShape(12.dp))) { Icon(Icons.Rounded.Checklist, "Select clips", modifier = Modifier.size(20.dp)) }
+        }
     }) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -219,12 +236,12 @@ fun LibraryScreen(onPlay: (ReplayItem) -> Unit) {
                 }
                 if (selecting && chosen.isNotEmpty()) Row(
                     Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp)).background(IR.SurfaceHi).border(1.dp, IR.Outline, RoundedCornerShape(22.dp)).padding(8.dp),
+                        .clip(RoundedCornerShape(22.dp)).background(IR.SurfaceHi).border(1.dp, Color(0xFF2A2F45), RoundedCornerShape(22.dp)).padding(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    IRButton("Share", { shareFiles(ctx, chosen) }, Modifier.weight(1f), BtnKind.Secondary)
-                    if (chosen.size == 1) IRButton("Rename", { renaming = chosen[0] }, Modifier.weight(1f), BtnKind.Secondary)
-                    IRButton("Delete", { deleting = true }, Modifier.weight(1f), BtnKind.Danger)
+                    IRButton("Share", { shareFiles(ctx, chosen) }, Modifier.weight(1f), BtnKind.Ghost)
+                    if (chosen.size == 1) IRButton("Rename", { renaming = chosen[0] }, Modifier.weight(1f), BtnKind.Ghost)
+                    IRButton("Delete · ${chosen.size}", { deleting = true }, Modifier.weight(1f), BtnKind.Danger)
                 }
             }
         }

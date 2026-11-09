@@ -46,7 +46,7 @@ fun BottomBar(selected: Tab?, onSelect: (Tab) -> Unit) {
     Column(Modifier.fillMaxWidth().background(IR.Bg)) {
         Divider()
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().height(72.dp).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().height(78.dp).padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically,
         ) {
             Tab.entries.forEach { t ->
@@ -58,10 +58,10 @@ fun BottomBar(selected: Tab?, onSelect: (Tab) -> Unit) {
                 ) {
                     Box(
                         Modifier.width(56.dp).height(30.dp).clip(RoundedCornerShape(15.dp))
-                            .background(if (sel) IR.Primary.copy(alpha = 0.18f) else androidx.compose.ui.graphics.Color.Transparent),
+                            .background(if (sel) IR.Primary.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent),
                         contentAlignment = Alignment.Center,
                     ) { Icon(t.icon, null, tint = if (sel) IR.PrimaryText else IR.TextDim, modifier = Modifier.size(22.dp)) }
-                    Text(t.label, fontSize = 11.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                    Text(t.label, fontSize = 11.sp, fontFamily = Inter, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (sel) IR.PrimaryText else IR.TextDim, modifier = Modifier.padding(top = 3.dp))
                 }
             }
@@ -69,10 +69,10 @@ fun BottomBar(selected: Tab?, onSelect: (Tab) -> Unit) {
     }
 }
 
-private fun Modifier.defaultMinHeight() = this.height(60.dp)
+private fun Modifier.defaultMinHeight() = this.height(64.dp)
 
 @Composable
-fun Page(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
+fun Page(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}, leading: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize().background(IR.Bg).statusBarsPadding()) {
         Row(
             Modifier.fillMaxWidth().padding(start = if (onBack == null) 20.dp else 8.dp, end = 12.dp, top = 8.dp, bottom = 4.dp).height(52.dp),
@@ -81,6 +81,7 @@ fun Page(title: String, onBack: (() -> Unit)? = null, actions: @Composable () ->
             if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
             }
+            leading()
             Text(title, style = Type.Title, modifier = Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp).semantics { heading() }, maxLines = 1)
             actions()
         }
