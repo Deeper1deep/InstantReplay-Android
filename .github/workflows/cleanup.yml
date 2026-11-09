@@ -5,6 +5,9 @@ name: Actions Cleanup
 # Safe to re-run any time; never touches Releases, source, secrets or the updates repo.
 
 on:
+  push:
+    paths:
+      - ".github/workflows/cleanup.yml"
   schedule:
     - cron: "17 3 * * *"   # 03:17 UTC daily (05:17 Cairo)
   workflow_dispatch:
