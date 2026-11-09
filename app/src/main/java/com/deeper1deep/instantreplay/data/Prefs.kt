@@ -83,6 +83,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("light_mode", false)
         set(v) = sp.edit().putBoolean("light_mode", v).apply()
 
+    /** App language: "en" (default) or "ar". */
+    var language: String
+        get() = sp.getString("language", "en")?.takeIf { it == "en" || it == "ar" } ?: "en"
+        set(v) = sp.edit().putString("language", v).apply()
+
+    /** Plain-text snapshot of the settings, included in exported diagnostic logs. */
+    fun summary(): String = "buffer=${bufferMinutes}min quality=${quality} fps=$fps compression=${compression} audio=$audioEnabled maxBufferMb=$maxBufferMb " +
+        "overlay=$overlayEnabled singleApp=$singleAppCapture cropStatusBar=$cropStatusBar lightMode=$lightMode gallery=$copyToGallery lang=$language"
+
     companion object {
         val BUFFER_CHOICES = listOf(1, 3, 5, 10, 15)
         val FPS_CHOICES = listOf(24, 30, 60)

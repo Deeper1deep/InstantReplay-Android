@@ -1,5 +1,7 @@
 package com.deeper1deep.instantreplay.ui
 
+import com.deeper1deep.instantreplay.i18n.tr
+
 import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -160,12 +162,12 @@ fun TimelineScreen(onBack: () -> Unit, onOpenClip: (ReplayItem) -> Unit, onLibra
                     if (toLibrary) {
                         val f = r.file
                         saved = ReplayItem(f, withContext(Dispatchers.IO) { ClipTrimmer.durationMs(f) }, f.length(), f.lastModified())
-                        if (r.cutByGeometry) message = "The screen orientation changed inside your selection, so only the part after the change was saved."
-                        else if (r.clamped) message = "Part of your selection had already expired, so the saved clip is shorter."
+                        if (r.cutByGeometry) message = tr("The screen orientation changed inside your selection, so only the part after the change was saved.")
+                        else if (r.clamped) message = tr("Part of your selection had already expired, so the saved clip is shorter.")
                     } else {
                         previewFile = r.file
-                        if (r.cutByGeometry) message = "The screen orientation changed inside your selection, so the preview shows only the part after the change."
-                        else if (r.clamped) message = "Part of your selection has expired; the preview shows what is left."
+                        if (r.cutByGeometry) message = tr("The screen orientation changed inside your selection, so the preview shows only the part after the change.")
+                        else if (r.clamped) message = tr("Part of your selection has expired; the preview shows what is left.")
                     }
                 }
                 is ExportResultUi.Failed -> message = r.reason
@@ -177,11 +179,11 @@ fun TimelineScreen(onBack: () -> Unit, onOpenClip: (ReplayItem) -> Unit, onLibra
     val covered = coveredMs(segs, selStart, selEnd)
     val expiredPart = (selEnd - selStart - covered).coerceAtLeast(0L)
 
-    Page("Replay Timeline", onBack) {
+    Page(tr("Replay Timeline"), onBack) {
         if (!rec.recording || segs.isEmpty() || domEnd == 0L) {
             Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (!rec.recording) "Recording is off" else "Buffering…", style = Type.Heading)
-                Text(if (!rec.recording) "Start recording to fill the buffer, then pick any moment from it here." else "The first segment is being written. This takes a few seconds.",
+                Text(if (!rec.recording) tr("Recording is off") else tr("Buffering…"), style = Type.Heading)
+                Text(if (!rec.recording) tr("Start recording to fill the buffer, then pick any moment from it here.") else tr("The first segment is being written. This takes a few seconds."),
                     color = IR.TextDim, style = Type.Body, modifier = Modifier.padding(top = 8.dp))
             }
             return@Page
@@ -191,12 +193,12 @@ fun TimelineScreen(onBack: () -> Unit, onOpenClip: (ReplayItem) -> Unit, onLibra
             IRCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("SELECTED", color = IR.TextDim, style = Type.Caption.copy(fontSize = 11.sp, letterSpacing = 0.4.sp))
+                        Text(tr("SELECTED"), color = IR.TextDim, style = Type.Caption.copy(fontSize = 11.sp, letterSpacing = 0.4.sp))
                         Text(fmtMs(selEnd - selStart), style = Type.Title.copy(fontSize = 30.sp), color = IR.Text)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text("${fmtAgo(domEnd - selStart)}  →  ${fmtAgo(domEnd - selEnd)}", color = IR.PrimaryText, style = Type.Label)
-                        Text("of ${prefs.bufferMinutes} min buffer", color = IR.TextDim, style = Type.Caption)
+                        Text(tr("of %s min buffer", prefs.bufferMinutes), color = IR.TextDim, style = Type.Caption)
                     }
                 }
             }
@@ -259,9 +261,9 @@ fun TimelineScreen(onBack: () -> Unit, onOpenClip: (ReplayItem) -> Unit, onLibra
                     Text(fmtAgo(domEnd - ve), color = IR.TextDim, style = Type.Caption, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
                 }
                 Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Legend(IR.Primary.copy(alpha = 0.5f), "Available")
-                    Legend(IR.Outline, "Expired / not recorded")
-                    if (segs.zipWithNext().any { (a, b) -> !a.sameGeometry(b) }) Legend(IR.Warn, "Rotation")
+                    Legend(IR.Primary.copy(alpha = 0.5f), tr("Available"))
+                    Legend(IR.Outline, tr("Expired / not recorded"))
+                    if (segs.zipWithNext().any { (a, b) -> !a.sameGeometry(b) }) Legend(IR.Warn, tr("Rotation"))
                 }
             }
             if (expiredPart > 500) Notice("${fmtMs(expiredPart)} of the selection has expired from the buffer. Only the available part will be saved.", IR.Warn)
@@ -269,18 +271,18 @@ fun TimelineScreen(onBack: () -> Unit, onOpenClip: (ReplayItem) -> Unit, onLibra
 
             // ---- zoom + precise controls
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                IRButton("Zoom −", { zoom(2.0) }, Modifier.weight(1f), BtnKind.Secondary)
-                IRButton("Zoom +", { zoom(0.5) }, Modifier.weight(1f), BtnKind.Secondary)
-                IRButton("Fit", { fit() }, Modifier.weight(1f), BtnKind.Secondary)
-                IRButton("Refresh", { segs.lastOrNull()?.let { resetDomain(it.endMs) } }, Modifier.weight(1.2f), BtnKind.Secondary)
+                IRButton(tr("Zoom −"), { zoom(2.0) }, Modifier.weight(1f), BtnKind.Secondary)
+                IRButton(tr("Zoom +"), { zoom(0.5) }, Modifier.weight(1f), BtnKind.Secondary)
+                IRButton(tr("Fit"), { fit() }, Modifier.weight(1f), BtnKind.Secondary)
+                IRButton(tr("Refresh"), { segs.lastOrNull()?.let { resetDomain(it.endMs) } }, Modifier.weight(1.2f), BtnKind.Secondary)
             }
-            NudgeCard("Start", fmtAgo(domEnd - selStart)) { nudge(true, it) }
-            NudgeCard("End", fmtAgo(domEnd - selEnd)) { nudge(false, it) }
-            Text("Drag the handles, or drag the empty area to scroll. Footage keeps recording while you choose. Refresh adds newer footage.", color = IR.TextDim, style = Type.Caption)
+            NudgeCard(tr("Start"), fmtAgo(domEnd - selStart)) { nudge(true, it) }
+            NudgeCard(tr("End"), fmtAgo(domEnd - selEnd)) { nudge(false, it) }
+            Text(tr("Drag the handles, or drag the empty area to scroll. Footage keeps recording while you choose. Refresh adds newer footage."), color = IR.TextDim, style = Type.Caption)
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                IRButton(if (busy) "Working…" else "Preview", { doExport(false) }, Modifier.weight(1f).height(52.dp), BtnKind.Secondary, enabled = !busy)
-                IRButton(if (busy) "Working…" else "Save clip", { doExport(true) }, Modifier.weight(1.4f).height(52.dp), BtnKind.Live, enabled = !busy, icon = Icons.Rounded.SaveAlt)
+                IRButton(if (busy) tr("Working…") else tr("Preview"), { doExport(false) }, Modifier.weight(1f).height(52.dp), BtnKind.Secondary, enabled = !busy)
+                IRButton(if (busy) tr("Working…") else tr("Save clip"), { doExport(true) }, Modifier.weight(1.4f).height(52.dp), BtnKind.Live, enabled = !busy, icon = Icons.Rounded.SaveAlt)
             }
         }
     }
@@ -290,18 +292,18 @@ fun TimelineScreen(onBack: () -> Unit, onOpenClip: (ReplayItem) -> Unit, onLibra
         DisposableEffect(f) { onDispose { player.release(); f.delete() } }
         AlertDialog(
             containerColor = IR.SurfaceHi, onDismissRequest = { previewFile = null },
-            title = { Text("Preview · ${fmtMs(selEnd - selStart)}") },
+            title = { Text(tr("Preview · %s", fmtMs(selEnd - selStart))) },
             text = { AndroidView({ PlayerView(it).apply { this.player = player; useController = true } }, Modifier.fillMaxWidth().height(380.dp)) },
-            confirmButton = { TextButton({ previewFile = null; doExport(true) }) { Text("Save this clip") } },
-            dismissButton = { TextButton({ previewFile = null }) { Text("Close") } },
+            confirmButton = { TextButton({ previewFile = null; doExport(true) }) { Text(tr("Save this clip")) } },
+            dismissButton = { TextButton({ previewFile = null }) { Text(tr("Close")) } },
         )
     }
     saved?.let { item ->
         AlertDialog(
             containerColor = IR.SurfaceHi, onDismissRequest = { saved = null },
-            title = { Text("Clip saved") }, text = { Text("${item.file.nameWithoutExtension} · ${fmtDur(item.durationMs)}\nIt is in your library. Recording is still running.") },
-            confirmButton = { TextButton({ saved = null; onOpenClip(item) }) { Text("Edit it") } },
-            dismissButton = { Row { TextButton({ saved = null; onLibrary() }) { Text("Library") }; TextButton({ saved = null }) { Text("Done") } } },
+            title = { Text(tr("Clip saved")) }, text = { Text("${item.file.nameWithoutExtension} · ${fmtDur(item.durationMs)}\nIt is in your library. Recording is still running.") },
+            confirmButton = { TextButton({ saved = null; onOpenClip(item) }) { Text(tr("Edit it")) } },
+            dismissButton = { Row { TextButton({ saved = null; onLibrary() }) { Text(tr("Library")) }; TextButton({ saved = null }) { Text(tr("Done")) } } },
         )
     }
 }

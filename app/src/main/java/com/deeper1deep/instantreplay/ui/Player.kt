@@ -38,6 +38,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.deeper1deep.instantreplay.i18n.tr
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -85,6 +89,7 @@ fun PlayerScreen(item: ReplayItem, onBack: () -> Unit, onEdit: (ReplayItem) -> U
     var muted by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     DisposableEffect(player) {
@@ -130,17 +135,17 @@ fun PlayerScreen(item: ReplayItem, onBack: () -> Unit, onEdit: (ReplayItem) -> U
         AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.align(Alignment.Center).size(68.dp).clip(CircleShape).background(Color(0x29FFFFFF))
-                    .clickable(onClickLabel = if (playing) "Pause" else "Play") { if (player.playbackState == Player.STATE_ENDED) player.seekTo(0); if (playing) player.pause() else player.play(); lastTouch = System.currentTimeMillis() },
+                    .clickable(onClickLabel = if (playing) tr("Pause") else tr("Play")) { if (player.playbackState == Player.STATE_ENDED) player.seekTo(0); if (playing) player.pause() else player.play(); lastTouch = System.currentTimeMillis() },
                     contentAlignment = Alignment.Center) {
-                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(34.dp))
+                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) tr("Pause") else tr("Play"), tint = Color.White, modifier = Modifier.size(34.dp))
                 }
                 Row(
                     Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent))).statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RoundIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") { if (fullscreen) setFullscreen(false) else onBack() }
+                    RoundIcon(Icons.AutoMirrored.Rounded.ArrowBack, tr("Back")) { if (fullscreen) setFullscreen(false) else onBack() }
                     Text(item.file.nameWithoutExtension, style = Type.Label, color = Color.White, modifier = Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 1)
-                    RoundIcon(if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, if (fullscreen) "Exit full screen" else "Full screen") { setFullscreen(!fullscreen) }
+                    RoundIcon(if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, if (fullscreen) tr("Exit full screen") else tr("Full screen")) { setFullscreen(!fullscreen) }
                 }
                 Column(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))))
@@ -158,24 +163,34 @@ fun PlayerScreen(item: ReplayItem, onBack: () -> Unit, onEdit: (ReplayItem) -> U
                         Text(fmtDur(duration), color = IR.TextSoft, style = Type.Caption)
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        RoundIcon(if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, if (muted) "Unmute" else "Mute") { muted = !muted; player.volume = if (muted) 0f else 1f }
+                        RoundIcon(if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, if (muted) tr("Unmute") else tr("Mute")) { muted = !muted; player.volume = if (muted) 0f else 1f }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            RoundIcon(Icons.Rounded.Replay5, "Back 5 seconds") { player.seekTo((player.currentPosition - 5000).coerceAtLeast(0)); position = player.currentPosition }
+                            RoundIcon(Icons.Rounded.Replay5, tr("Back 5 seconds")) { player.seekTo((player.currentPosition - 5000).coerceAtLeast(0)); position = player.currentPosition }
                             Box(Modifier.size(60.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).background(IR.Primary)
-                                .clickable(onClickLabel = if (playing) "Pause" else "Play") {
+                                .clickable(onClickLabel = if (playing) tr("Pause") else tr("Play")) {
                                     if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
                                     if (playing) player.pause() else player.play(); lastTouch = System.currentTimeMillis()
                                 }, contentAlignment = Alignment.Center) {
-                                Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(32.dp))
+                                Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) tr("Pause") else tr("Play"), tint = Color.White, modifier = Modifier.size(32.dp))
                             }
-                            RoundIcon(Icons.Rounded.Forward5, "Forward 5 seconds") { player.seekTo((player.currentPosition + 5000).coerceAtMost(duration)); position = player.currentPosition }
+                            RoundIcon(Icons.Rounded.Forward5, tr("Forward 5 seconds")) { player.seekTo((player.currentPosition + 5000).coerceAtMost(duration)); position = player.currentPosition }
                         }
                         Box(Modifier.width(48.dp))
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        IRButton("Edit", { player.pause(); onEdit(item) }, Modifier.weight(1f).height(48.dp), BtnKind.Primary)
-                        IRButton("Share", { shareFiles(ctx, listOf(item)) }, Modifier.weight(1f).height(48.dp), BtnKind.Secondary)
-                        IRButton("Delete", { confirmDelete = true; player.pause() }, Modifier.weight(1f).height(48.dp), BtnKind.Danger)
+                        IRButton(tr("Edit"), { player.pause(); onEdit(item) }, Modifier.weight(1f).height(48.dp), BtnKind.Primary)
+                        IRButton(tr("Share"), { shareFiles(ctx, listOf(item)) }, Modifier.weight(1f).height(48.dp), BtnKind.Secondary)
+                        IRButton(tr("Gallery"), {
+                            scope.launch {
+                                val r = withContext(Dispatchers.IO) { com.deeper1deep.instantreplay.util.GalleryExporter.export(ctx, item.file) }
+                                android.widget.Toast.makeText(ctx, when (r) {
+                                    com.deeper1deep.instantreplay.util.GalleryExporter.Result.COPIED -> tr("Saved to Gallery (Movies/Instant Replay)")
+                                    com.deeper1deep.instantreplay.util.GalleryExporter.Result.ALREADY_THERE -> tr("Already in Gallery")
+                                    else -> tr("Couldn’t save to Gallery")
+                                }, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }, Modifier.weight(1f).height(48.dp), BtnKind.Secondary)
+                        IRButton(tr("Delete"), { confirmDelete = true; player.pause() }, Modifier.weight(1f).height(48.dp), BtnKind.Danger)
                     }
                 }
             }
@@ -184,9 +199,9 @@ fun PlayerScreen(item: ReplayItem, onBack: () -> Unit, onEdit: (ReplayItem) -> U
 
     if (confirmDelete) AlertDialog(
         containerColor = IR.SurfaceHi, onDismissRequest = { confirmDelete = false },
-        title = { Text("Delete this replay?") }, text = { Text(item.file.name) },
-        confirmButton = { TextButton({ player.release(); lib.delete(item); confirmDelete = false; onBack() }) { Text("Delete", color = IR.Danger) } },
-        dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
+        title = { Text(tr("Delete this replay?")) }, text = { Text(item.file.name) },
+        confirmButton = { TextButton({ player.release(); lib.delete(item); confirmDelete = false; onBack() }) { Text(tr("Delete"), color = IR.Danger) } },
+        dismissButton = { TextButton({ confirmDelete = false }) { Text(tr("Cancel")) } },
     )
 }
 

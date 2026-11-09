@@ -1,5 +1,7 @@
 package com.deeper1deep.instantreplay.ui
 
+import com.deeper1deep.instantreplay.i18n.tr
+
 import android.provider.Settings
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -191,7 +193,7 @@ fun IRChip(text: String, selected: Boolean, onClick: () -> Unit) {
             .background(if (selected) IR.Primary else IR.Surface)
             .then(if (selected) Modifier else Modifier.border(1.dp, IR.Outline, Shapes.Chip))
             .pressable(onClick = onClick)
-            .semantics { stateDescription = if (selected) "Selected" else "Not selected" }
+            .semantics { stateDescription = if (selected) tr("Selected") else tr("Not selected") }
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -266,7 +268,7 @@ fun IRSwitch(checked: Boolean) {
 @Composable
 fun ToggleRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) =
     SettingRow(title, subtitle, onClick = { onChange(!checked) }) {
-        Box(Modifier.semantics { stateDescription = if (checked) "On" else "Off" }) { IRSwitch(checked) }
+        Box(Modifier.semantics { stateDescription = if (checked) "On" else tr("Off") }) { IRSwitch(checked) }
     }
 
 /** 4 dp track, 16 dp white thumb (design board). */

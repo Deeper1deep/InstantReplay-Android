@@ -1,5 +1,7 @@
 package com.deeper1deep.instantreplay.ui
 
+import com.deeper1deep.instantreplay.i18n.tr
+
 import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -88,6 +90,8 @@ fun EditorScreen(item: ReplayItem, onBack: () -> Unit, onSaved: (ReplayItem) -> 
     var ve by remember { mutableLongStateOf(total) }
     var width by remember { mutableFloatStateOf(1f) }
     var exact by remember { mutableStateOf(false) }
+    val hasAudio = remember { ClipTrimmer.hasAudio(item.file) }
+    var mute by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmReplace by remember { mutableStateOf(false) }
@@ -116,7 +120,7 @@ fun EditorScreen(item: ReplayItem, onBack: () -> Unit, onSaved: (ReplayItem) -> 
     fun step(frames: Int) { player.pause(); seek(pos + frames * frame) }
 
     val resultLen = (trimEnd - trimStart).coerceAtLeast(0L)
-    val changed = trimStart > 0 || trimEnd < total
+    val changed = trimStart > 0 || trimEnd < total || (mute && hasAudio)
 
     fun runSave(replace: Boolean) {
         if (busy) return
@@ -124,7 +128,7 @@ fun EditorScreen(item: ReplayItem, onBack: () -> Unit, onSaved: (ReplayItem) -> 
         scope.launch {
             val out = withContext(Dispatchers.IO) {
                 val dstName = if (replace) File(lib.dir, item.file.nameWithoutExtension + ".mp4.editing") else uniqueEditName(lib.dir, item.file.nameWithoutExtension)
-                val made = if (exact) ClipTrimmer.trimExact(ctx, item.file, dstName, trimStart, trimEnd) else ClipTrimmer.trimLossless(item.file, dstName, trimStart, trimEnd)
+                val made = if (exact) ClipTrimmer.trimExact(ctx, item.file, dstName, trimStart, trimEnd, removeAudio = mute) else ClipTrimmer.trimLossless(item.file, dstName, trimStart, trimEnd, includeAudio = !mute)
                 val d = made?.let { ClipTrimmer.durationMs(it) } ?: 0L
                 // Never touch the original unless the new file is verified.
                 if (made == null || d <= 0L || d > total + 500L) { made?.delete(); return@withContext null }
@@ -145,22 +149,22 @@ fun EditorScreen(item: ReplayItem, onBack: () -> Unit, onSaved: (ReplayItem) -> 
                 }
             }
             busy = false
-            if (out == null) error = "Editing failed. Your original video was not changed."
+            if (out == null) error = tr("Editing failed. Your original video was not changed.")
             else onSaved(ReplayItem(out, withContext(Dispatchers.IO) { ClipTrimmer.durationMs(out) }, out.length(), out.lastModified()))
         }
     }
     fun leave() { if (changed && !busy) confirmDiscard = true else onBack() }
 
     androidx.activity.compose.BackHandler { leave() }
-    Page("Video editor", onBack = { leave() }) {
+    Page(tr("Video editor"), onBack = { leave() }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AndroidView({ PlayerView(it).apply { this.player = player; useController = false; setShutterBackgroundColor(android.graphics.Color.BLACK) } },
                 Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(20.dp)).background(Color.Black))
 
             Row(Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f)) { Text("ORIGINAL", color = IR.TextDim, style = Type.Caption.copy(fontSize = 11.sp)); Text(fmtMs(total), style = Type.Heading) }
-                Column(Modifier.weight(1f)) { Text("AFTER TRIM", color = IR.TextDim, style = Type.Caption.copy(fontSize = 11.sp)); Text(fmtMs(resultLen), style = Type.Heading, color = if (changed) IR.Rec else IR.Text) }
-                Column(horizontalAlignment = Alignment.End) { Text("PLAYHEAD", color = IR.TextDim, style = Type.Caption.copy(fontSize = 11.sp)); Text(fmtMs(pos), style = Type.Heading, color = IR.PrimaryText) }
+                Column(Modifier.weight(1f)) { Text(tr("ORIGINAL"), color = IR.TextDim, style = Type.Caption.copy(fontSize = 11.sp)); Text(fmtMs(total), style = Type.Heading) }
+                Column(Modifier.weight(1f)) { Text(tr("AFTER TRIM"), color = IR.TextDim, style = Type.Caption.copy(fontSize = 11.sp)); Text(fmtMs(resultLen), style = Type.Heading, color = if (changed) IR.Rec else IR.Text) }
+                Column(horizontalAlignment = Alignment.End) { Text(tr("PLAYHEAD"), color = IR.TextDim, style = Type.Caption.copy(fontSize = 11.sp)); Text(fmtMs(pos), style = Type.Heading, color = IR.PrimaryText) }
             }
 
             // ---- timeline
@@ -214,57 +218,62 @@ fun EditorScreen(item: ReplayItem, onBack: () -> Unit, onSaved: (ReplayItem) -> 
             // ---- transport + precision
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 IRButton("◀ Frame", { step(-1) }, Modifier.weight(1f).height(48.dp), BtnKind.Secondary)
-                IRButton(if (playing) "Pause" else "Play", {
+                IRButton(if (playing) tr("Pause") else tr("Play"), {
                     if (playing) player.pause() else { if (pos >= trimEnd - 50 || pos < trimStart) seek(trimStart); player.play() }
                 }, Modifier.weight(1.2f).height(48.dp), BtnKind.Primary)
-                IRButton("Frame ▶", { step(1) }, Modifier.weight(1f).height(48.dp), BtnKind.Secondary)
+                IRButton(tr("Frame ▶"), { step(1) }, Modifier.weight(1f).height(48.dp), BtnKind.Secondary)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                IRButton("Set start here", { trimStart = pos.coerceIn(0L, trimEnd - min) }, Modifier.weight(1f).height(48.dp), BtnKind.Secondary)
-                IRButton("Set end here", { trimEnd = pos.coerceIn(trimStart + min, total) }, Modifier.weight(1f).height(48.dp), BtnKind.Secondary)
+                IRButton(tr("Set start here"), { trimStart = pos.coerceIn(0L, trimEnd - min) }, Modifier.weight(1f).height(48.dp), BtnKind.Secondary)
+                IRButton(tr("Set end here"), { trimEnd = pos.coerceIn(trimStart + min, total) }, Modifier.weight(1f).height(48.dp), BtnKind.Secondary)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                IRButton("Zoom −", { zoom(2.0) }, Modifier.weight(1f).height(44.dp), BtnKind.Secondary)
-                IRButton("Zoom +", { zoom(0.5) }, Modifier.weight(1f).height(44.dp), BtnKind.Secondary)
-                IRButton("Reset", { trimStart = 0L; trimEnd = total; vs = 0L; ve = total }, Modifier.weight(1f).height(44.dp), BtnKind.Secondary)
+                IRButton(tr("Zoom −"), { zoom(2.0) }, Modifier.weight(1f).height(44.dp), BtnKind.Secondary)
+                IRButton(tr("Zoom +"), { zoom(0.5) }, Modifier.weight(1f).height(44.dp), BtnKind.Secondary)
+                IRButton(tr("Reset"), { trimStart = 0L; trimEnd = total; vs = 0L; ve = total }, Modifier.weight(1f).height(44.dp), BtnKind.Secondary)
             }
-            NudgeCard("Start", fmtMs(trimStart)) { trimStart = (trimStart + it).coerceIn(0L, trimEnd - min); seek(trimStart) }
-            NudgeCard("End", fmtMs(trimEnd)) { trimEnd = (trimEnd + it).coerceIn(trimStart + min, total); seek(trimEnd) }
+            NudgeCard(tr("Start"), fmtMs(trimStart)) { trimStart = (trimStart + it).coerceIn(0L, trimEnd - min); seek(trimStart) }
+            NudgeCard(tr("End"), fmtMs(trimEnd)) { trimEnd = (trimEnd + it).coerceIn(trimStart + min, total); seek(trimEnd) }
 
             // ---- quality
             IRCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Export mode", style = Type.Label)
+                    Text(tr("Export mode"), style = Type.Label)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IRChip("Lossless (fast)", !exact) { exact = false }
-                        IRChip("Frame-accurate", exact) { exact = true }
+                        IRChip(tr("Lossless (fast)"), !exact) { exact = false }
+                        IRChip(tr("Frame-accurate"), exact) { exact = true }
                     }
                     Text(
-                        if (exact) "Re-encodes the clip so the cut lands exactly on your chosen frame. Slower, with a very small quality cost."
+                        if (exact) tr("Re-encodes the clip so the cut lands exactly on your chosen frame. Slower, with a very small quality cost.")
                         else "No re-encoding: original quality and sync. The start snaps back to the nearest keyframe (${fmtMs(losslessStart)}, ${fmtMs((trimStart - losslessStart).coerceAtLeast(0L))} earlier); the end is exact.",
                         color = IR.TextDim, style = Type.Caption,
                     )
                 }
             }
+            IRCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 14.dp)) {
+                    ToggleRow(tr("Remove audio"), if (hasAudio) tr("Saves a silent copy. The picture is untouched.") else tr("This clip has no audio track."), mute && hasAudio) { if (hasAudio) mute = it }
+                }
+            }
             error?.let { Notice(it, IR.Danger) }
 
-            IRButton(if (busy) "Saving…" else "Save as new video", { runSave(false) }, Modifier.fillMaxWidth().height(52.dp), BtnKind.Live, enabled = !busy && changed)
-            IRButton("Replace original…", { confirmReplace = true }, Modifier.fillMaxWidth().height(48.dp), BtnKind.Secondary, enabled = !busy && changed)
-            IRButton("Cancel — keep the original", { leave() }, Modifier.fillMaxWidth().height(48.dp), BtnKind.Ghost, enabled = !busy)
+            IRButton(if (busy) tr("Saving…") else tr("Save as new video"), { runSave(false) }, Modifier.fillMaxWidth().height(52.dp), BtnKind.Live, enabled = !busy && changed)
+            IRButton(tr("Replace original…"), { confirmReplace = true }, Modifier.fillMaxWidth().height(48.dp), BtnKind.Secondary, enabled = !busy && changed)
+            IRButton(tr("Cancel — keep the original"), { leave() }, Modifier.fillMaxWidth().height(48.dp), BtnKind.Ghost, enabled = !busy)
         }
     }
 
     if (confirmReplace) AlertDialog(
         containerColor = IR.SurfaceHi, onDismissRequest = { confirmReplace = false },
-        title = { Text("Replace the original?") },
-        text = { Text("The trimmed version (${fmtMs(resultLen)}) will take the place of ${item.file.nameWithoutExtension}. The original is deleted only after the new file is created and checked. This can’t be undone.") },
-        confirmButton = { TextButton({ confirmReplace = false; runSave(true) }) { Text("Replace", color = IR.Danger) } },
-        dismissButton = { TextButton({ confirmReplace = false }) { Text("Cancel") } },
+        title = { Text(tr("Replace the original?")) },
+        text = { Text(tr("The trimmed version (%s) will take the place of %s. The original is deleted only after the new file is created and checked. This can’t be undone.", fmtMs(resultLen), item.file.nameWithoutExtension)) },
+        confirmButton = { TextButton({ confirmReplace = false; runSave(true) }) { Text(tr("Replace"), color = IR.Danger) } },
+        dismissButton = { TextButton({ confirmReplace = false }) { Text(tr("Cancel")) } },
     )
     if (confirmDiscard) AlertDialog(
         containerColor = IR.SurfaceHi, onDismissRequest = { confirmDiscard = false },
-        title = { Text("Discard your edits?") }, text = { Text("The original video stays exactly as it is.") },
-        confirmButton = { TextButton({ confirmDiscard = false; onBack() }) { Text("Discard", color = IR.Danger) } },
-        dismissButton = { TextButton({ confirmDiscard = false }) { Text("Keep editing") } },
+        title = { Text(tr("Discard your edits?")) }, text = { Text(tr("The original video stays exactly as it is.")) },
+        confirmButton = { TextButton({ confirmDiscard = false; onBack() }) { Text(tr("Discard"), color = IR.Danger) } },
+        dismissButton = { TextButton({ confirmDiscard = false }) { Text(tr("Keep editing")) } },
     )
 }

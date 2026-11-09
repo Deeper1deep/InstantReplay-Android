@@ -21,7 +21,7 @@ object ReplaySaver {
         "Replay_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(now)) + ".mp4"
 
     /** @return the output file, or null if there was nothing to save. */
-    fun save(plan: ReplayPlan, out: File): File? {
+    fun save(plan: ReplayPlan, out: File, includeAudio: Boolean = true): File? {
         if (plan.segments.isEmpty()) return null
         out.parentFile?.mkdirs()
         val tmp = File(out.parentFile, out.name + ".tmp")
@@ -44,7 +44,7 @@ object ReplaySaver {
                     for (t in 0 until ex.trackCount) {
                         val mime = ex.getTrackFormat(t).getString(MediaFormat.KEY_MIME) ?: continue
                         if (mime.startsWith("video/") && vIdx < 0) vIdx = t
-                        if (mime.startsWith("audio/") && aIdx < 0) aIdx = t
+                        if (includeAudio && mime.startsWith("audio/") && aIdx < 0) aIdx = t
                     }
                     if (vIdx < 0) return@forEachIndexed
                     if (!started) {

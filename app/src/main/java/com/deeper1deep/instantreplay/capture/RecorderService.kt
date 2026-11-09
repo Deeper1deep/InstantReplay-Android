@@ -1,5 +1,7 @@
 package com.deeper1deep.instantreplay.capture
 
+import com.deeper1deep.instantreplay.i18n.tr
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -19,9 +21,12 @@ import com.deeper1deep.instantreplay.data.Prefs
 import com.deeper1deep.instantreplay.data.RecorderState
 import com.deeper1deep.instantreplay.data.ReplayLibrary
 import com.deeper1deep.instantreplay.overlay.OverlayService
+import com.deeper1deep.instantreplay.util.AppLog
 import java.util.concurrent.Executors
 
 class RecorderService : Service() {
+    override fun attachBaseContext(newBase: android.content.Context) { super.attachBaseContext(com.deeper1deep.instantreplay.i18n.Lang.wrap(newBase)) }
+
     private var engine: RollingEngine? = null
     private lateinit var store: SegmentStore
     private lateinit var prefs: Prefs
@@ -57,7 +62,8 @@ class RecorderService : Service() {
 
     private fun startRecording(intent: Intent) {
         if (engine != null) return
-        startInForeground(buildNotification("Starting..."))
+        AppLog.i("Recorder", "start requested")
+        startInForeground(buildNotification(tr("Starting...")))
         val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         @Suppress("DEPRECATION")
         val data = intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
@@ -77,14 +83,15 @@ class RecorderService : Service() {
             RecorderState.update {
                 it.copy(recording = true, startedAtMs = System.currentTimeMillis(),
                     audioActive = e.audioRunning, message = if (prefs.audioEnabled && !e.audioRunning)
-                        "Recording without audio (permission missing or blocked by the app)" else null)
+                        tr("Recording without audio (permission missing or blocked by the app)") else null)
             }
             if (prefs.overlayEnabled && prefs.overlayVisible && android.provider.Settings.canDrawOverlays(this)) {
                 startService(Intent(this, OverlayService::class.java))
             }
             ticker.post(tick)
         } catch (t: Throwable) {
-            fail("Could not start recording: ${t.message}")
+            AppLog.e("Recorder", "start failed", t)
+            fail(tr("Could not start recording: %s", t.message))
         }
     }
 
@@ -98,20 +105,20 @@ class RecorderService : Service() {
         val stale = e.lastFrameMs != 0L && System.currentTimeMillis() - e.lastFrameMs > 15_000
         RecorderState.update { it.copy(bufferedSeconds = capped, blackScreenHint = stale) }
         val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(NOTIF_ID, buildNotification("Buffering last ${formatSecs(capped)}"))
+        nm.notify(NOTIF_ID, buildNotification(tr("Buffering last %s", formatSecs(capped))))
     }
 
     private fun saveReplay(seconds: Int) {
         if (engine == null) {
-            notifyEvent("Not recording", "Start recording first"); return
+            notifyEvent(tr("Not recording"), tr("Start recording first")); return
         }
         RecorderState.update { it.copy(saving = true) }
         saver.execute {
             val segs = store.completed()
             val plan = ReplayPlanner.plan(segs, seconds)
             if (plan == null) {
-                RecorderState.update { it.copy(saving = false, message = "Nothing buffered yet - wait a few seconds") }
-                notifyEvent("Nothing to save", "Wait a few seconds after starting")
+                RecorderState.update { it.copy(saving = false, message = tr("Nothing buffered yet - wait a few seconds")) }
+                notifyEvent(tr("Nothing to save"), tr("Wait a few seconds after starting"))
                 return@execute
             }
             store.lock(plan.segments)
@@ -122,16 +129,19 @@ class RecorderService : Service() {
                     out = RangeExporter.cropIfNeeded(this, out, portrait = if (g.width > 0) g.height >= g.width else null)
                 }
                 if (out != null) {
-                    val note = if (plan.cutByGeometry) " (only the part since the orientation change)" else ""
-                    RecorderState.update { it.copy(saving = false, message = "Replay saved: ${out.name}$note") }
-                    notifyEvent("Replay saved", out.name)
+                    val note = if (plan.cutByGeometry) tr(" (only the part since the orientation change)") else ""
+                    if (prefs.copyToGallery) AppLog.i("Recorder", "gallery copy: ${com.deeper1deep.instantreplay.util.GalleryExporter.export(this, out)}")
+                    AppLog.i("Recorder", "saved ${out.name} (${out.length() / 1024} KB, ${plan.segments.size} segments)$note")
+                    RecorderState.update { it.copy(saving = false, message = tr("Replay saved: %s%s", out.name, note)) }
+                    notifyEvent(tr("Replay saved"), out.name)
                 } else {
-                    RecorderState.update { it.copy(saving = false, message = "Save failed") }
-                    notifyEvent("Save failed", "No data could be written")
+                    RecorderState.update { it.copy(saving = false, message = tr("Save failed")) }
+                    notifyEvent(tr("Save failed"), tr("No data could be written"))
                 }
             } catch (t: Throwable) {
-                RecorderState.update { it.copy(saving = false, message = "Save failed: ${t.message}") }
-                notifyEvent("Save failed", t.message ?: "Unknown error")
+                AppLog.e("Recorder", "save failed", t)
+                RecorderState.update { it.copy(saving = false, message = tr("Save failed: %s", t.message)) }
+                notifyEvent(tr("Save failed"), t.message ?: tr("Unknown error"))
             } finally {
                 store.unlock(plan.segments)
             }
@@ -141,12 +151,14 @@ class RecorderService : Service() {
     private fun singleAppMode() = Build.VERSION.SDK_INT >= 34 && prefs.singleAppCapture
 
     private fun fail(msg: String) {
+        AppLog.e("Recorder", "fail: $msg")
         RecorderState.update { it.copy(message = msg) }
-        notifyEvent("Recording stopped", msg)
+        notifyEvent(tr("Recording stopped"), msg)
         stopAll()
     }
 
     private fun stopAll() {
+        AppLog.i("Recorder", "stop")
         ticker.removeCallbacks(tick)
         engine?.stop()
         engine = null
@@ -183,8 +195,8 @@ class RecorderService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CH_REC)
-            .setSmallIcon(android.R.drawable.presence_video_online)
-            .setContentTitle("Instant Replay is recording")
+            .setSmallIcon(R.drawable.ic_stat_replay)
+            .setContentTitle(tr("Instant Replay is recording"))
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
@@ -197,7 +209,7 @@ class RecorderService : Service() {
 
     private fun notifyEvent(title: String, text: String) {
         val n = NotificationCompat.Builder(this, CH_EVENTS)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(R.drawable.ic_stat_replay)
             .setContentTitle(title).setContentText(text).setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
                 PendingIntent.FLAG_IMMUTABLE))

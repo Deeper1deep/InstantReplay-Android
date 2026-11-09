@@ -1,5 +1,7 @@
 package com.deeper1deep.instantreplay.ui
 
+import com.deeper1deep.instantreplay.i18n.tr
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -92,8 +94,8 @@ private fun LabeledSlider(title: String, subtitle: String, valueLabel: String, v
 
 @Composable
 private fun PermStatus(ok: Boolean, onGrant: () -> Unit) {
-    if (ok) Icon(Icons.Rounded.CheckCircle, "Granted", tint = IR.Rec)
-    else IRButton("Grant", onGrant, Modifier.height(44.dp), BtnKind.Secondary)
+    if (ok) Icon(Icons.Rounded.CheckCircle, tr("Granted"), tint = IR.Rec)
+    else IRButton(tr("Grant"), onGrant, Modifier.height(44.dp), BtnKind.Secondary)
 }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -112,6 +114,8 @@ fun SettingsScreen(onOpenStorage: () -> Unit, onOpenAbout: () -> Unit, onRequest
     var light by remember { mutableStateOf(p.lightMode) }
     var single by remember { mutableStateOf(p.singleAppCapture) }
     var crop by remember { mutableStateOf(p.cropStatusBar) }
+    var gallery by remember { mutableStateOf(p.copyToGallery) }
+    var language by remember { mutableStateOf(p.language) }
     var tick by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
     @Suppress("UNUSED_VARIABLE") val t = tick
@@ -124,64 +128,77 @@ fun SettingsScreen(onOpenStorage: () -> Unit, onOpenAbout: () -> Unit, onRequest
     val lib = remember { ReplayLibrary(ctx) }
     LaunchedEffect(Unit) { storageBytes = withContext(Dispatchers.IO) { lib.totalBytes() } }
 
-    Page("Settings") {
+    Page(tr("Settings")) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-            Text("Changes apply the next time recording starts.", color = IR.TextDim, style = Type.Caption, modifier = Modifier.padding(start = 4.dp))
+            Text(tr("Changes apply the next time recording starts."), color = IR.TextDim, style = Type.Caption, modifier = Modifier.padding(start = 4.dp))
 
-            SettingsGroup("Buffer") {
-                Text("Keep the last", style = Type.Label, modifier = Modifier.padding(top = 12.dp))
-                Text("Older footage is deleted automatically", color = IR.TextDim, style = Type.Caption, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
-                ChipRow(Prefs.BUFFER_CHOICES, buffer, { "$it min" }) { buffer = it; p.bufferMinutes = it }
+            SettingsGroup(tr("Buffer")) {
+                Text(tr("Keep the last"), style = Type.Label, modifier = Modifier.padding(top = 12.dp))
+                Text(tr("Older footage is deleted automatically"), color = IR.TextDim, style = Type.Caption, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+                ChipRow(Prefs.BUFFER_CHOICES, buffer, { tr("%s min", it) }) { buffer = it; p.bufferMinutes = it }
                 Divider()
-                LabeledSlider("Max buffer storage", "Recording stops safely if the phone runs low on space", "${(maxMb / 100).toInt() / 10f} GB", maxMb, 300f..6000f) {
+                LabeledSlider(tr("Max buffer storage"), tr("Recording stops safely if the phone runs low on space"), "${(maxMb / 100).toInt() / 10f} GB", maxMb, 300f..6000f) {
                     maxMb = (it / 100).toInt() * 100f; p.maxBufferMb = maxMb.toInt()
                 }
             }
 
-            SettingsGroup("Video & audio") {
-                SettingRow("Quality", "Resolution, frame rate, compression", onClick = { sheet = true }) {
+            SettingsGroup(tr("Video & audio")) {
+                SettingRow(tr("Quality"), tr("Resolution, frame rate, compression"), onClick = { sheet = true }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${quality.label} · $fps fps · ${comp.label}", color = IR.PrimaryText, style = Type.Caption)
+                        Text(tr("%s · %s fps · %s", tr(quality.label), fps, tr(comp.label)), color = IR.PrimaryText, style = Type.Caption)
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = IR.TextDim)
                     }
                 }
                 Divider()
-                ToggleRow("Record device audio", "Some apps block audio capture and will record silently", audio) { audio = it; p.audioEnabled = it }
+                ToggleRow(tr("Record device audio"), tr("Some apps block audio capture and will record silently"), audio) { audio = it; p.audioEnabled = it }
             }
 
-            SettingsGroup("Floating control") {
-                ToggleRow("Show floating button", "Save clips from any app", overlay) { overlay = it; p.overlayEnabled = it; if (it) p.overlayVisible = true }
+            SettingsGroup(tr("Floating control")) {
+                ToggleRow(tr("Show floating button"), tr("Save clips from any app"), overlay) { overlay = it; p.overlayEnabled = it; if (it) p.overlayVisible = true }
                 Divider()
-                ToggleRow("Record a single app", "Android 14+. Pick “A single app” in the system dialog and the button stays out of your clips", single) { single = it; p.singleAppCapture = it }
+                ToggleRow(tr("Record a single app"), tr("Android 14+. Pick “A single app” in the system dialog and the button stays out of your clips"), single) { single = it; p.singleAppCapture = it }
                 Divider()
-                ToggleRow("Crop status bar (full screen only)", "Removes the top bar from clips when recording the whole screen", crop) { crop = it; p.cropStatusBar = it }
+                ToggleRow(tr("Crop status bar (full screen only)"), tr("Removes the top bar from clips when recording the whole screen"), crop) { crop = it; p.cropStatusBar = it }
                 Divider()
-                LabeledSlider("Opacity", "How visible the button is", "${(alpha * 100).toInt()}%", alpha, 0.3f..1f) { alpha = it; p.overlayAlpha = it }
+                LabeledSlider(tr("Opacity"), tr("How visible the button is"), "${(alpha * 100).toInt()}%", alpha, 0.3f..1f) { alpha = it; p.overlayAlpha = it }
             }
 
-            SettingsGroup("Permissions") {
-                SettingRow("Display over other apps", "Needed for the floating button") {
+            SettingsGroup(tr("Permissions")) {
+                SettingRow(tr("Display over other apps"), tr("Needed for the floating button")) {
                     PermStatus(overlayOk) { ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))) }
                 }
                 Divider()
-                SettingRow("Device audio", "Microphone permission enables audio capture") { PermStatus(audioOk, onRequestAudio) }
+                SettingRow(tr("Device audio"), tr("Microphone permission enables audio capture")) { PermStatus(audioOk, onRequestAudio) }
                 Divider()
-                SettingRow("Notifications", "Recording status and quick actions") { PermStatus(notifOk, onRequestNotifications) }
+                SettingRow(tr("Notifications"), tr("Recording status and quick actions")) { PermStatus(notifOk, onRequestNotifications) }
                 Divider()
-                SettingRow("Notification settings", "Choose how saved-replay alerts behave", onClick = {
+                SettingRow(tr("Notification settings"), tr("Choose how saved-replay alerts behave"), onClick = {
                     ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
                 }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = IR.TextDim) }
             }
 
-            SettingsGroup("App") {
-                SettingRow("Storage", "See what’s using space and clear clips", onClick = onOpenStorage) {
+            SettingsGroup(tr("Language")) {
+                Text(tr("App language"), style = Type.Label, modifier = Modifier.padding(top = 12.dp, bottom = 10.dp))
+                ChipRow(listOf(com.deeper1deep.instantreplay.i18n.Lang.EN, com.deeper1deep.instantreplay.i18n.Lang.AR), language,
+                    { if (it == com.deeper1deep.instantreplay.i18n.Lang.AR) "العربية" else tr("English") }) {
+                    if (it != language) {
+                        language = it; p.language = it; com.deeper1deep.instantreplay.i18n.Lang.current = it
+                        (ctx as? android.app.Activity)?.recreate()
+                    }
+                }
+            }
+
+            SettingsGroup(tr("App")) {
+                ToggleRow(tr("Also save to Gallery"), tr("Quick-saved replays are copied to Movies/Instant Replay"), gallery) { gallery = it; p.copyToGallery = it }
+                Divider()
+                SettingRow(tr("Storage"), tr("See what’s using space and clear clips"), onClick = onOpenStorage) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(Formatter.formatShortFileSize(ctx, storageBytes), color = IR.TextDim, style = Type.Caption)
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = IR.TextDim)
                     }
                 }
                 Divider()
-                SettingRow("About & updates", "Check for a new version", onClick = onOpenAbout) {
+                SettingRow(tr("About & updates"), tr("Check for a new version"), onClick = onOpenAbout) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("v${BuildConfig.VERSION_NAME}", color = IR.TextDim, style = Type.Caption)
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = IR.TextDim)
@@ -193,15 +210,15 @@ fun SettingsScreen(onOpenStorage: () -> Unit, onOpenAbout: () -> Unit, onRequest
 
     if (sheet) ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = IR.SurfaceHi, contentColor = IR.Text) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-            Text("Quality", style = Type.Title.copy(fontSize = 20.sp))
-            Text("Resolution", style = Type.Label, modifier = Modifier.padding(top = 16.dp, bottom = 10.dp))
-            ChipRow(Quality.entries, quality, { it.label }) { quality = it; p.quality = it }
-            Text("Frame rate", style = Type.Label)
-            Text("60 fps depends on the device and the source", color = IR.TextDim, style = Type.Caption, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
-            ChipRow(Prefs.FPS_CHOICES, fps, { "$it fps" }) { fps = it; p.fps = it }
-            Text("Compression", style = Type.Label, modifier = Modifier.padding(bottom = 10.dp))
-            ChipRow(Compression.entries, comp, { it.label }) { comp = it; p.compression = it }
-            ToggleRow("Light mode", "720p, max 30 fps. Gentler on mid-range phones", light) { light = it; p.lightMode = it }
+            Text(tr("Quality"), style = Type.Title.copy(fontSize = 20.sp))
+            Text(tr("Resolution"), style = Type.Label, modifier = Modifier.padding(top = 16.dp, bottom = 10.dp))
+            ChipRow(Quality.entries, quality, { tr(it.label) }) { quality = it; p.quality = it }
+            Text(tr("Frame rate"), style = Type.Label)
+            Text(tr("60 fps depends on the device and the source"), color = IR.TextDim, style = Type.Caption, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+            ChipRow(Prefs.FPS_CHOICES, fps, { tr("%s fps", it) }) { fps = it; p.fps = it }
+            Text(tr("Compression"), style = Type.Label, modifier = Modifier.padding(bottom = 10.dp))
+            ChipRow(Compression.entries, comp, { tr(it.label) }) { comp = it; p.compression = it }
+            ToggleRow(tr("Light mode"), "720p, max 30 fps. Gentler on mid-range phones", light) { light = it; p.lightMode = it }
         }
     }
 }
@@ -217,20 +234,20 @@ fun StorageScreen(onBack: () -> Unit) {
     fun refresh() { saved = lib.totalBytes(); buffer = lib.bufferDir.listFiles()?.sumOf { it.length() } ?: 0L; free = ctx.filesDir.usableSpace }
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { refresh() } }
 
-    Page("Storage", onBack) {
+    Page(tr("Storage"), onBack) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard("Saved replays", Formatter.formatFileSize(ctx, saved), Modifier.fillMaxWidth())
-            StatCard("Temporary buffer", Formatter.formatFileSize(ctx, buffer), Modifier.fillMaxWidth(), IR.PrimaryText)
-            StatCard("Free on device", Formatter.formatFileSize(ctx, free), Modifier.fillMaxWidth(), IR.Rec)
-            Text("Recording stops safely when free space drops below 300 MB.", color = IR.TextDim, style = Type.Body)
-            IRButton("Delete all saved replays", { confirm = true }, Modifier.fillMaxWidth(), BtnKind.Danger)
+            StatCard(tr("Saved replays"), Formatter.formatFileSize(ctx, saved), Modifier.fillMaxWidth())
+            StatCard(tr("Temporary buffer"), Formatter.formatFileSize(ctx, buffer), Modifier.fillMaxWidth(), IR.PrimaryText)
+            StatCard(tr("Free on device"), Formatter.formatFileSize(ctx, free), Modifier.fillMaxWidth(), IR.Rec)
+            Text(tr("Recording stops safely when free space drops below 300 MB."), color = IR.TextDim, style = Type.Body)
+            IRButton(tr("Delete all saved replays"), { confirm = true }, Modifier.fillMaxWidth(), BtnKind.Danger)
         }
     }
     if (confirm) AlertDialog(
-        containerColor = IR.SurfaceHi, onDismissRequest = { confirm = false }, title = { Text("Delete all replays?") },
-        text = { Text("This can’t be undone.") },
-        confirmButton = { TextButton({ lib.dir.listFiles()?.forEach { it.delete() }; confirm = false; refresh() }) { Text("Delete", color = IR.Danger) } },
-        dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
+        containerColor = IR.SurfaceHi, onDismissRequest = { confirm = false }, title = { Text(tr("Delete all replays?")) },
+        text = { Text(tr("This can’t be undone.")) },
+        confirmButton = { TextButton({ lib.dir.listFiles()?.forEach { it.delete() }; confirm = false; refresh() }) { Text(tr("Delete"), color = IR.Danger) } },
+        dismissButton = { TextButton({ confirm = false }) { Text(tr("Cancel")) } },
     )
 }
 
@@ -244,31 +261,31 @@ fun AboutScreen(onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
 
-    Page("About", onBack) {
+    Page(tr("About"), onBack) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", Modifier.fillMaxWidth())
-            IRButton(if (busy && info == null) "Checking…" else "Check for updates", {
+            StatCard(tr("Version"), "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", Modifier.fillMaxWidth())
+            IRButton(if (busy && info == null) tr("Checking…") else tr("Check for updates"), {
                 busy = true; status = ""; info = null
                 scope.launch {
                     runCatching { withContext(Dispatchers.IO) { updater.check() } }
-                        .onSuccess { info = it; status = if (it == null) "You’re up to date." else "" }
-                        .onFailure { status = "Update check failed: ${it.message}" }
+                        .onSuccess { info = it; status = if (it == null) tr("You’re up to date.") else "" }
+                        .onFailure { status = tr("Update check failed: %s", it.message) }
                     busy = false
                 }
             }, Modifier.fillMaxWidth(), BtnKind.Primary, enabled = !busy)
             info?.let { u ->
                 IRCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Version ${u.versionName} available", style = Type.Heading)
+                        Text(tr("Version %s available", u.versionName), style = Type.Heading)
                         Text(Formatter.formatFileSize(ctx, u.apkSize), color = IR.TextDim, style = Type.Body)
                         Text(u.notes, color = IR.TextSoft, style = Type.Body)
                         if (busy && progress > 0f) LinearProgressIndicator({ progress }, Modifier.fillMaxWidth(), color = IR.Primary, trackColor = IR.SurfaceHi)
-                        IRButton("Download and install", {
-                            busy = true; status = "Downloading…"
+                        IRButton(tr("Download and install"), {
+                            busy = true; status = tr("Downloading…")
                             scope.launch {
                                 runCatching { withContext(Dispatchers.IO) { updater.install(updater.downloadAndVerify(u) { progress = it }) } }
-                                    .onSuccess { status = "Verified. Confirm installation in the system dialog." }
-                                    .onFailure { status = "Update failed: ${it.message}" }
+                                    .onSuccess { status = tr("Verified. Confirm installation in the system dialog.") }
+                                    .onFailure { status = tr("Update failed: %s", it.message) }
                                 busy = false
                             }
                         }, Modifier.fillMaxWidth(), BtnKind.Live, enabled = !busy)
@@ -276,16 +293,37 @@ fun AboutScreen(onBack: () -> Unit) {
                 }
             }
             if (status.isNotEmpty()) Text(status, color = IR.Warn, style = Type.Body)
+            var logMsg by remember { mutableStateOf("") }
+            IRCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(tr("Diagnostics"), style = Type.Heading)
+                    Text(tr("If something goes wrong, export the log and send it to the developer. It contains app events and device model only — no video or personal content."), color = IR.TextDim, style = Type.Body)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        IRButton(tr("Export logs"), {
+                            scope.launch {
+                                val f = withContext(Dispatchers.IO) { com.deeper1deep.instantreplay.util.AppLog.buildExport(ctx, Prefs(ctx).summary()) }
+                                if (f == null) logMsg = tr("Could not create the log file.") else runCatching {
+                                    val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+                                    val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    ctx.startActivity(Intent.createChooser(i, tr("Export logs")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                }.onFailure { logMsg = tr("Could not share the log file.") }
+                            }
+                        }, Modifier.weight(1f).height(48.dp), BtnKind.Secondary)
+                        IRButton(tr("Clear logs"), { com.deeper1deep.instantreplay.util.AppLog.clear(); logMsg = tr("Logs cleared.") }, Modifier.weight(1f).height(48.dp), BtnKind.Ghost)
+                    }
+                    if (logMsg.isNotEmpty()) Text(logMsg, color = IR.TextDim, style = Type.Caption)
+                }
+            }
             IRCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Instant Replay", style = Type.Heading)
+                    Text(tr("Instant Replay"), style = Type.Heading)
                     Text("© 2026 Deeper. All rights reserved.", color = IR.TextDim, style = Type.Body)
-                    IRButton("Contact the developer", {
+                    IRButton(tr("Contact the developer"), {
                         runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/llil7y")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     }, Modifier.fillMaxWidth().height(48.dp), BtnKind.Secondary, icon = Icons.AutoMirrored.Rounded.Send)
                 }
             }
-            Text("Updates come from this project’s public releases, are checked by SHA-256 and signing certificate, and install through the official Android installer. Your replays and settings are kept.", color = IR.TextDim, style = Type.Caption)
+            Text(tr("Updates come from this project’s public releases, are checked by SHA-256 and signing certificate, and install through the official Android installer. Your replays and settings are kept."), color = IR.TextDim, style = Type.Caption)
         }
     }
 }

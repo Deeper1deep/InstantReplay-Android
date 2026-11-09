@@ -16,6 +16,7 @@ import android.media.projection.MediaProjection
 import android.os.Bundle
 import android.util.DisplayMetrics
 import android.util.Log
+import com.deeper1deep.instantreplay.util.AppLog
 import android.view.Surface
 import com.deeper1deep.instantreplay.data.Compression
 import com.deeper1deep.instantreplay.data.Prefs
@@ -127,11 +128,13 @@ class RollingEngine(
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
+            AppLog.w(tag, "projection onStop")
             if (running.get()) onFatal("Screen capture was stopped by the system")
         }
 
         /** API 34+: the captured surface changed size (single-app window resized / rotated). */
         override fun onCapturedContentResize(width: Int, height: Int) {
+            AppLog.i(tag, "captured content resized to ${width}x$height")
             reconfHandler?.post {
                 contentSize = width to height
                 val real = DisplayGeometry.real(context)
@@ -198,6 +201,7 @@ class RollingEngine(
 
         val (vc, surface, cfg) = openEncoder(computeConfig(sw, sh))
         config = cfg
+        AppLog.i(tag, "start: source ${sw}x$sh -> encoder ${cfg.width}x${cfg.height}@${cfg.fps} ${cfg.bitrate / 1000} kbps, audio=$withAudio")
         inputSurface = surface
         videoCodec = vc
 
@@ -226,7 +230,7 @@ class RollingEngine(
         h.postDelayed(adaptRunnable, 350)
     }
     private val adaptRunnable = Runnable {
-        if (running.get()) runCatching { val (w, h) = currentSource(); reconfigure(w, h) }.onFailure { Log.w(tag, "reconfigure failed: ${it.message}") }
+        if (running.get()) runCatching { val (w, h) = currentSource(); reconfigure(w, h) }.onFailure { AppLog.w(tag, "reconfigure failed: ${it.message}") }
     }
 
     /**
@@ -238,7 +242,7 @@ class RollingEngine(
         if (!running.get()) return@synchronized
         val target = computeConfig(srcW, srcH)
         if (target.width == config.width && target.height == config.height) return@synchronized
-        Log.i(tag, "geometry ${config.width}x${config.height} -> ${target.width}x${target.height}")
+        AppLog.i(tag, "geometry ${config.width}x${config.height} -> ${target.width}x${target.height}")
         val (vc, surface, cfg) = openEncoder(target)
         if (cfg.width == config.width && cfg.height == config.height) { runCatching { vc.stop(); vc.release(); surface.release() }; return@synchronized }
         val oldCodec = videoCodec; val oldSurface = inputSurface; val oldThread = videoThread
@@ -300,7 +304,7 @@ class RollingEngine(
             true
         }
     } catch (t: Throwable) {
-        Log.w(tag, "Audio capture unavailable: ${t.message}")
+        AppLog.w(tag, "Audio capture unavailable: ${t.message}")
         false
     }
 
@@ -323,7 +327,7 @@ class RollingEngine(
                 }
             }
         } catch (t: Throwable) {
-            Log.w(tag, "audio feed ended: ${t.message}")
+            AppLog.w(tag, "audio feed ended: ${t.message}")
         }
     }
 
@@ -344,7 +348,7 @@ class RollingEngine(
                 }
             }
         } catch (t: Throwable) {
-            Log.w(tag, "audio drain ended: ${t.message}")
+            AppLog.w(tag, "audio drain ended: ${t.message}")
         }
     }
 
@@ -366,7 +370,7 @@ class RollingEngine(
                 if (usageLow()) { onFatal("Storage is almost full - recording stopped safely"); break }
             }
         } catch (t: Throwable) {
-            if (running.get() && gen == videoGen) onFatal("Encoder error: ${t.message}")
+            if (running.get() && gen == videoGen) { AppLog.e(tag, "encoder error", t); onFatal("Encoder error: ${t.message}") }
         }
     }
 
@@ -396,7 +400,7 @@ class RollingEngine(
                 set(info.offset, info.size, max(0L, info.presentationTimeUs - segBasePtsUs), info.flags)
             }
             buf.position(info.offset); buf.limit(info.offset + info.size)
-            try { m.writeSampleData(videoTrack, buf, bi) } catch (t: Throwable) { Log.w(tag, "video write: ${t.message}") }
+            try { m.writeSampleData(videoTrack, buf, bi) } catch (t: Throwable) { AppLog.w(tag, "video write: ${t.message}") }
         }
     }
 
@@ -408,7 +412,7 @@ class RollingEngine(
             if (pts < 0) return
             val bi = MediaCodec.BufferInfo().apply { set(info.offset, info.size, pts, info.flags) }
             buf.position(info.offset); buf.limit(info.offset + info.size)
-            try { m.writeSampleData(audioTrack, buf, bi) } catch (t: Throwable) { Log.w(tag, "audio write: ${t.message}") }
+            try { m.writeSampleData(audioTrack, buf, bi) } catch (t: Throwable) { AppLog.w(tag, "audio write: ${t.message}") }
         }
     }
 
@@ -424,7 +428,7 @@ class RollingEngine(
 
     private fun closeSegmentLocked(endMs: Long) {
         val m = muxer ?: return
-        try { m.stop() } catch (t: Throwable) { Log.w(tag, "muxer stop: ${t.message}") }
+        try { m.stop() } catch (t: Throwable) { AppLog.w(tag, "muxer stop: ${t.message}") }
         try { m.release() } catch (_: Throwable) {}
         muxer = null; videoTrack = -1; audioTrack = -1
         partFile?.let { p ->

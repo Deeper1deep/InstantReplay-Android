@@ -1,5 +1,7 @@
 package com.deeper1deep.instantreplay.ui
 
+import com.deeper1deep.instantreplay.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,7 +63,7 @@ fun BottomBar(selected: Tab?, onSelect: (Tab) -> Unit) {
                             .background(if (sel) IR.Primary.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent),
                         contentAlignment = Alignment.Center,
                     ) { Icon(t.icon, null, tint = if (sel) IR.PrimaryText else IR.TextDim, modifier = Modifier.size(22.dp)) }
-                    Text(t.label, fontSize = 11.sp, fontFamily = Inter, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                    Text(tr(t.label), fontSize = 11.sp, fontFamily = Inter, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (sel) IR.PrimaryText else IR.TextDim, modifier = Modifier.padding(top = 3.dp))
                 }
             }
@@ -79,7 +81,7 @@ fun Page(title: String, onBack: (() -> Unit)? = null, actions: @Composable () ->
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("Back"))
             }
             leading()
             Text(title, style = Type.Title, modifier = Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp).semantics { heading() }, maxLines = 1)

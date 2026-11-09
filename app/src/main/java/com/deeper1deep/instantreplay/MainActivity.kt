@@ -62,6 +62,8 @@ sealed interface Route {
 }
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) { super.attachBaseContext(com.deeper1deep.instantreplay.i18n.Lang.wrap(newBase)) }
+
     companion object {
         const val EXTRA_OPEN = "open"
         const val OPEN_TIMELINE = "timeline"

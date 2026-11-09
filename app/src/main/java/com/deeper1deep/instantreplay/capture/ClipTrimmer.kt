@@ -12,6 +12,7 @@ import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
+import com.deeper1deep.instantreplay.util.AppLog
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -44,6 +45,11 @@ object ClipTrimmer {
         } finally { ex.release() }
     }.getOrDefault(33L)
 
+    fun hasAudio(f: File): Boolean = runCatching {
+        val ex = MediaExtractor()
+        try { ex.setDataSource(f.absolutePath); (0 until ex.trackCount).any { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true } } finally { ex.release() }
+    }.getOrDefault(false)
+
     fun durationMs(f: File): Long = runCatching {
         val r = MediaMetadataRetriever()
         try { r.setDataSource(f.absolutePath); r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L } finally { r.release() }
@@ -53,26 +59,26 @@ object ClipTrimmer {
      * Lossless cut (stream copy). The start snaps back to the previous keyframe (<= ~1 s with this app's
      * encoder settings); the end is exact to the sample. Returns [dst] or null.
      */
-    fun trimLossless(src: File, dst: File, startMs: Long, endMs: Long): File? {
+    fun trimLossless(src: File, dst: File, startMs: Long, endMs: Long, includeAudio: Boolean = true): File? {
         val total = durationMs(src)
         if (total <= 0 || endMs <= startMs) return null
         val plan = ReplayPlan(listOf(Segment(src, 0L, total)), startMs.coerceAtLeast(0L), trimEndMs = endMs.takeIf { it < total })
-        return runCatching { ReplaySaver.save(plan, dst) }.getOrNull()
+        return runCatching { ReplaySaver.save(plan, dst, includeAudio) }.onFailure { AppLog.w("Trim", "lossless trim failed", it) }.getOrNull()
     }
 
     /** Frame-accurate cut: re-encodes with Media3 Transformer. Blocking; call from a background thread. */
-    fun trimExact(context: Context, src: File, dst: File, startMs: Long, endMs: Long): File? {
+    fun trimExact(context: Context, src: File, dst: File, startMs: Long, endMs: Long, removeAudio: Boolean = false): File? {
         dst.delete()
         val latch = CountDownLatch(1)
         var ok = false
         Handler(Looper.getMainLooper()).post {
             try {
                 val clip = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
-                val item = EditedMediaItem.Builder(MediaItem.Builder().setUri(android.net.Uri.fromFile(src)).setClippingConfiguration(clip).build()).build()
+                val item = EditedMediaItem.Builder(MediaItem.Builder().setUri(android.net.Uri.fromFile(src)).setClippingConfiguration(clip).build()).setRemoveAudio(removeAudio).build()
                 Transformer.Builder(context.applicationContext)
                     .addListener(object : Transformer.Listener {
                         override fun onCompleted(composition: Composition, exportResult: ExportResult) { ok = true; latch.countDown() }
-                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) { latch.countDown() }
+                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) { AppLog.w("Trim", "exact trim error", exportException); latch.countDown() }
                     })
                     .build().start(item, dst.absolutePath)
             } catch (t: Throwable) { latch.countDown() }

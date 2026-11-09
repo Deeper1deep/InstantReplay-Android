@@ -1,5 +1,7 @@
 package com.deeper1deep.instantreplay.ui
 
+import com.deeper1deep.instantreplay.i18n.tr
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.provider.Settings
@@ -96,7 +98,7 @@ fun HomeScreen(
 
     val missing = !overlayOk || (prefs.audioEnabled && !audioOk) || !notifOk
 
-    Page("Instant Replay", leading = {
+    Page(tr("Instant Replay"), leading = {
         androidx.compose.foundation.Image(
             androidx.compose.ui.res.painterResource(com.deeper1deep.instantreplay.R.drawable.ic_logo), null,
             Modifier.padding(end = 10.dp).size(40.dp),
@@ -125,17 +127,17 @@ fun HomeScreen(
                         StatusDot(if (state.recording) IR.Rec else IR.TextDim, pulse = state.recording)
                     }
                     Text(
-                        if (state.recording) "Rolling buffer active" else "Not recording",
+                        if (state.recording) tr("Rolling buffer active") else tr("Not recording"),
                         color = if (state.recording) IR.Rec else IR.TextDim, style = Type.Label.copy(fontSize = 13.sp),
                         modifier = Modifier.weight(1f),
                     )
-                    Text("${prefs.bufferMinutes} min window", color = IR.TextDim, style = Type.Caption)
+                    Text(tr("%s min window", prefs.bufferMinutes), color = IR.TextDim, style = Type.Caption)
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
                     if (state.recording) formatClock(state.bufferedSeconds) else "${prefs.bufferMinutes}:00",
                     style = Type.Display, color = if (state.recording) IR.Text else IR.TextDim,
-                    modifier = Modifier.semantics { contentDescription = if (state.recording) "Buffered ${state.bufferedSeconds} seconds" else "Buffer length ${prefs.bufferMinutes} minutes" },
+                    modifier = Modifier.semantics { contentDescription = if (state.recording) tr("Buffered %s seconds", state.bufferedSeconds) else tr("Buffer length %s minutes", prefs.bufferMinutes) },
                 )
                 Text(if (state.recording) "buffered and ready to save" else "will be kept once recording starts", color = IR.TextDim, style = Type.Body)
                 Spacer(Modifier.height(8.dp))
@@ -146,57 +148,57 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.height(14.dp))
                 if (!state.recording) {
-                    IRButton("Start recording", onStart, Modifier.fillMaxWidth().height(52.dp), BtnKind.Primary, icon = Icons.Rounded.FiberManualRecord, shape = Shapes.HeroButton)
+                    IRButton(tr("Start recording"), onStart, Modifier.fillMaxWidth().height(52.dp), BtnKind.Primary, icon = Icons.Rounded.FiberManualRecord, shape = Shapes.HeroButton)
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        IRButton(if (state.saving) "Saving…" else "Save replay", { onSave(30) }, Modifier.weight(1f).height(52.dp), BtnKind.Live, enabled = !state.saving, icon = Icons.Rounded.SaveAlt, shape = Shapes.HeroButton)
-                        IRButton("", onStop, Modifier.size(52.dp), BtnKind.Secondary, icon = Icons.Rounded.Stop, shape = Shapes.HeroButton, iconOnly = true, description = "Stop recording")
+                        IRButton(if (state.saving) tr("Saving…") else tr("Save replay"), { onSave(30) }, Modifier.weight(1f).height(52.dp), BtnKind.Live, enabled = !state.saving, icon = Icons.Rounded.SaveAlt, shape = Shapes.HeroButton)
+                        IRButton("", onStop, Modifier.size(52.dp), BtnKind.Secondary, icon = Icons.Rounded.Stop, shape = Shapes.HeroButton, iconOnly = true, description = tr("Stop recording"))
                     }
                 }
             }
 
             // ---- Tools
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ToolCard("Replay Timeline", if (state.recording) "Pick any moment in the buffer" else "Start recording first", Icons.Rounded.Timeline, state.recording, Modifier.weight(1f)) { onNav(Route.Timeline) }
-                ToolCard("Video editor", "Trim a saved clip", Icons.Rounded.ContentCut, true, Modifier.weight(1f)) { onNav(Route.Library) }
+                ToolCard(tr("Replay Timeline"), if (state.recording) tr("Pick any moment in the buffer") else tr("Start recording first"), Icons.Rounded.Timeline, state.recording, Modifier.weight(1f)) { onNav(Route.Timeline) }
+                ToolCard(tr("Video editor"), tr("Trim a saved clip"), Icons.Rounded.ContentCut, true, Modifier.weight(1f)) { onNav(Route.Library) }
             }
 
             state.message?.let { Notice(it, IR.Warn) }
-            if (state.blackScreenHint) Notice("No new frames are arriving. The current app may block screen capture (DRM / FLAG_SECURE), which shows a black screen. This cannot be bypassed.", IR.Warn)
+            if (state.blackScreenHint) Notice(tr("No new frames are arriving. The current app may block screen capture (DRM / FLAG_SECURE), which shows a black screen. This cannot be bypassed."), IR.Warn)
 
             // ---- Buffer length + quality
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 IRCard(Modifier.weight(1f)) {
                     Column(Modifier.padding(14.dp)) {
-                        Text("BUFFER", color = IR.TextDim, style = Type.Caption.copy(fontSize = 11.sp, letterSpacing = 0.4.sp))
+                        Text(tr("BUFFER"), color = IR.TextDim, style = Type.Caption.copy(fontSize = 11.sp, letterSpacing = 0.4.sp))
                         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(1, 3, 5).forEach { m -> IRChip("${m}m", bufferMin == m) { bufferMin = m; prefs.bufferMinutes = m } }
                         }
-                        if (state.recording) Text("Applies to the next session", color = IR.TextDim, style = Type.Caption, modifier = Modifier.padding(top = 6.dp))
+                        if (state.recording) Text(tr("Applies to the next session"), color = IR.TextDim, style = Type.Caption, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
-                StatCard("Quality", "${prefs.quality.label} · ${prefs.fps}", Modifier.width(118.dp))
+                StatCard(tr("Quality"), "${tr(prefs.quality.label)} · ${prefs.fps}", Modifier.width(118.dp))
             }
 
             // ---- Stats
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard("Clips", "$count", Modifier.weight(1f))
-                StatCard("Storage", Formatter.formatShortFileSize(ctx, used), Modifier.weight(1f))
-                StatCard("Audio", if (!prefs.audioEnabled) "Off" else if (state.recording && !state.audioActive) "Silent" else "On", Modifier.weight(1f),
+                StatCard(tr("Clips"), "$count", Modifier.weight(1f))
+                StatCard(tr("Storage"), Formatter.formatShortFileSize(ctx, used), Modifier.weight(1f))
+                StatCard(tr("Audio"), if (!prefs.audioEnabled) tr("Off") else if (state.recording && !state.audioActive) tr("Silent") else "On", Modifier.weight(1f),
                     if (prefs.audioEnabled) IR.Rec else IR.TextDim)
             }
 
             // ---- Latest clips
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Latest clips", style = Type.Heading, modifier = Modifier.weight(1f))
-                if (recent.isNotEmpty()) Text("See all", color = IR.PrimaryText, style = Type.Label.copy(fontSize = 13.sp),
+                Text(tr("Latest clips"), style = Type.Heading, modifier = Modifier.weight(1f))
+                if (recent.isNotEmpty()) Text(tr("See all"), color = IR.PrimaryText, style = Type.Label.copy(fontSize = 13.sp),
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickableNav { onNav(Route.Library) }.padding(8.dp))
             }
             if (recent.isEmpty()) {
                 IRCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("No clips yet", style = Type.Label)
-                        Text("Start recording, then tap Save replay or use the floating button.", color = IR.TextDim, style = Type.Body)
+                        Text(tr("No clips yet"), style = Type.Label)
+                        Text(tr("Start recording, then tap Save replay or use the floating button."), color = IR.TextDim, style = Type.Body)
                     }
                 }
             } else LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -213,14 +215,14 @@ fun HomeScreen(
             // ---- Permissions: only when something is missing
             if (missing) IRCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    Text("Needs your attention", style = Type.Heading, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
-                    if (!overlayOk) { PermRow("Display over other apps", "Needed for the floating button", false, onRequestOverlay) }
-                    if (prefs.audioEnabled && !audioOk) { PermRow("Device audio", "Microphone permission enables audio capture", false, onRequestAudio) }
-                    if (!notifOk) { PermRow("Notifications", "Recording status and quick actions", false, onRequestNotifications) }
+                    Text(tr("Needs your attention"), style = Type.Heading, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+                    if (!overlayOk) { PermRow(tr("Display over other apps"), tr("Needed for the floating button"), false, onRequestOverlay) }
+                    if (prefs.audioEnabled && !audioOk) { PermRow(tr("Device audio"), tr("Microphone permission enables audio capture"), false, onRequestAudio) }
+                    if (!notifOk) { PermRow(tr("Notifications"), tr("Recording status and quick actions"), false, onRequestNotifications) }
                 }
             }
             if (!state.recording && android.os.Build.VERSION.SDK_INT >= 34 && prefs.singleAppCapture) {
-                Notice("Tip: choose “A single app” in the next system dialog to keep the floating button out of your clips.", IR.Warn, icon = true)
+                Notice(tr("Tip: choose “A single app” in the next system dialog to keep the floating button out of your clips."), IR.Warn, icon = true)
             }
         }
     }
@@ -242,8 +244,8 @@ private fun ToolCard(title: String, sub: String, icon: androidx.compose.ui.graph
 @Composable
 private fun PermRow(title: String, subtitle: String, ok: Boolean, onGrant: () -> Unit) {
     SettingRow(title, subtitle) {
-        if (ok) Icon(Icons.Rounded.CheckCircle, "Granted", tint = IR.Rec, modifier = Modifier.size(24.dp))
-        else IRButton("Grant", onGrant, Modifier.height(44.dp), BtnKind.Secondary)
+        if (ok) Icon(Icons.Rounded.CheckCircle, tr("Granted"), tint = IR.Rec, modifier = Modifier.size(24.dp))
+        else IRButton(tr("Grant"), onGrant, Modifier.height(44.dp), BtnKind.Secondary)
     }
 }
 

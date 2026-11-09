@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Instant Replay</string>
+    <string name="notif_channel_rec">حالة التسجيل</string>
+    <string name="notif_channel_events">المقاطع المحفوظة</string>
+</resources>

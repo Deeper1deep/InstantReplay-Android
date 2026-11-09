@@ -1,5 +1,7 @@
 package com.deeper1deep.instantreplay.ui
 
+import com.deeper1deep.instantreplay.i18n.tr
+
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -51,6 +53,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -92,8 +95,8 @@ internal fun friendlyWhen(ms: Long): String {
     now.add(java.util.Calendar.DAY_OF_YEAR, -1)
     val yest = now.get(java.util.Calendar.YEAR) == t.get(java.util.Calendar.YEAR) && now.get(java.util.Calendar.DAY_OF_YEAR) == t.get(java.util.Calendar.DAY_OF_YEAR)
     return when {
-        sameDay -> "Today $time"
-        yest -> "Yesterday $time"
+        sameDay -> tr("Today %s", time)
+        yest -> tr("Yesterday %s", time)
         else -> java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault()).format(Date(ms))
     }
 }
@@ -187,7 +190,7 @@ internal fun shareFiles(ctx: Context, items: List<ReplayItem>) {
     else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
     i.type = "video/mp4"
     i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    ctx.startActivity(Intent.createChooser(i, "Share replay").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    ctx.startActivity(Intent.createChooser(i, tr("Share replay")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -209,11 +212,13 @@ fun LibraryScreen(onPlay: (ReplayItem) -> Unit, onEdit: (ReplayItem) -> Unit) {
     var details by remember { mutableStateOf<ReplayItem?>(null) }
     var batchTag by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
+    var mergeState by remember { mutableStateOf<String?>(null) } // null = idle, otherwise message
+    var merging by remember { mutableStateOf(false) }
 
     fun reload() = scope.launch {
         loading = true; error = null
         runCatching { withContext(Dispatchers.IO) { lib.list() } }
-            .onSuccess { items = it }.onFailure { error = it.message ?: "Could not read your recordings" }
+            .onSuccess { items = it }.onFailure { error = it.message ?: tr("Could not read your recordings") }
         loading = false
     }
     LaunchedEffect(Unit) { reload() }
@@ -230,34 +235,34 @@ fun LibraryScreen(onPlay: (ReplayItem) -> Unit, onEdit: (ReplayItem) -> Unit) {
     }
     fun endSelect() { selecting = false; selection = emptySet() }
 
-    Page(if (selecting) "${selection.size} selected" else "Recordings", actions = {
-        if (selecting) IconButton({ endSelect() }, Modifier.size(48.dp)) { Icon(Icons.Rounded.Close, "Cancel selection") }
+    Page(if (selecting) tr("%s selected", selection.size) else tr("Recordings"), actions = {
+        if (selecting) IconButton({ endSelect() }, Modifier.size(48.dp)) { Icon(Icons.Rounded.Close, tr("Cancel selection")) }
         else if (items.isNotEmpty()) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            IconButton({ selecting = true }, Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, IR.Outline, RoundedCornerShape(12.dp))) { Icon(Icons.Rounded.Checklist, "Select clips", modifier = Modifier.size(20.dp)) }
+            IconButton({ selecting = true }, Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, IR.Outline, RoundedCornerShape(12.dp))) { Icon(Icons.Rounded.Checklist, tr("Select clips"), modifier = Modifier.size(20.dp)) }
         }
     }) {
         Column(Modifier.fillMaxSize()) {
             if (items.isNotEmpty()) {
                 OutlinedTextField(
                     query.text, { query = query.copy(text = it) }, singleLine = true,
-                    placeholder = { Text("Search name, tag, note, date or duration", color = IR.TextDim, style = Type.Body) },
+                    placeholder = { Text(tr("Search name, tag, note, date or duration"), color = IR.TextDim, style = Type.Body) },
                     leadingIcon = { Icon(Icons.Rounded.Search, null, tint = IR.TextDim) },
-                    trailingIcon = { if (query.text.isNotEmpty()) IconButton({ query = query.copy(text = "") }) { Icon(Icons.Rounded.Close, "Clear search") } },
+                    trailingIcon = { if (query.text.isNotEmpty()) IconButton({ query = query.copy(text = "") }) { Icon(Icons.Rounded.Close, tr("Clear search")) } },
                     shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
                 )
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box {
-                        IRChip("Sort: ${query.sort.label} ▾", true) { sortMenu = true }
+                        IRChip(tr("Sort: %s ▾", tr(query.sort.label)), true) { sortMenu = true }
                         DropdownMenu(sortMenu, { sortMenu = false }, containerColor = IR.SurfaceHi) {
-                            LibSort.entries.forEach { s -> DropdownMenuItem(text = { Text(s.label) }, onClick = { query = query.copy(sort = s); sortMenu = false }) }
+                            LibSort.entries.forEach { s -> DropdownMenuItem(text = { Text(tr(s.label)) }, onClick = { query = query.copy(sort = s); sortMenu = false }) }
                         }
                     }
-                    listOf<Pair<String, Int?>>("Any date" to null, "Today" to 1, "7 days" to 7, "30 days" to 30).forEach { (t, d) ->
+                    listOf<Pair<String, Int?>>(tr("Any date") to null, tr("Today") to 1, tr("7 days") to 7, tr("30 days") to 30).forEach { (t, d) ->
                         IRChip(t, query.days == d) { query = query.copy(days = d) }
                     }
                 }
                 if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IRChip("All tags", query.tag == null) { query = query.copy(tag = null) }
+                    IRChip(tr("All tags"), query.tag == null) { query = query.copy(tag = null) }
                     tags.forEach { (t, n) -> IRChip("$t · $n", query.tag.equals(t, true)) { query = query.copy(tag = if (query.tag.equals(t, true)) null else t) } }
                 }
             }
@@ -267,21 +272,21 @@ fun LibraryScreen(onPlay: (ReplayItem) -> Unit, onEdit: (ReplayItem) -> Unit) {
                         items(6) { SkeletonTile() }
                     }
                     error != null -> Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Couldn’t load recordings", style = Type.Heading)
+                        Text(tr("Couldn’t load recordings"), style = Type.Heading)
                         Text(error ?: "", color = IR.TextDim, style = Type.Body, modifier = Modifier.padding(vertical = 8.dp))
-                        IRButton("Try again", { reload() }, kind = BtnKind.Secondary)
+                        IRButton(tr("Try again"), { reload() }, kind = BtnKind.Secondary)
                     }
                     items.isEmpty() -> Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.size(72.dp).clip(RoundedCornerShape(24.dp)).background(IR.Surface), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.VideoLibrary, null, tint = IR.TextDim, modifier = Modifier.size(32.dp))
                         }
-                        Text("No replays yet", style = Type.Heading, modifier = Modifier.padding(top = 16.dp))
-                        Text("Start recording, then tap Save replay or use the floating button. Your clips appear here.", color = IR.TextDim, style = Type.Body, modifier = Modifier.padding(top = 6.dp))
+                        Text(tr("No replays yet"), style = Type.Heading, modifier = Modifier.padding(top = 16.dp))
+                        Text(tr("Start recording, then tap Save replay or use the floating button. Your clips appear here."), color = IR.TextDim, style = Type.Body, modifier = Modifier.padding(top = 6.dp))
                     }
                     sorted.isEmpty() -> Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("No clips match", style = Type.Heading)
-                        Text("Try a different search or clear the filters.", color = IR.TextDim, style = Type.Body, modifier = Modifier.padding(vertical = 8.dp))
-                        if (filtering) IRButton("Clear filters", { query = ClipQuery(sort = query.sort) }, kind = BtnKind.Secondary)
+                        Text(tr("No clips match"), style = Type.Heading)
+                        Text(tr("Try a different search or clear the filters."), color = IR.TextDim, style = Type.Body, modifier = Modifier.padding(vertical = 8.dp))
+                        if (filtering) IRButton(tr("Clear filters"), { query = ClipQuery(sort = query.sort) }, kind = BtnKind.Secondary)
                     }
                     else -> LazyVerticalGrid(GridCells.Adaptive(160.dp), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = if (selecting) 96.dp else 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(sorted, key = { it.file.name }) { it0 ->
@@ -297,13 +302,38 @@ fun LibraryScreen(onPlay: (ReplayItem) -> Unit, onEdit: (ReplayItem) -> Unit) {
                         .horizontalScroll(rememberScrollState()).padding(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    IRButton("Share", { shareFiles(ctx, chosen) }, kind = BtnKind.Ghost)
+                    IRButton(tr("Share"), { shareFiles(ctx, chosen) }, kind = BtnKind.Ghost)
+                    IRButton(tr("Gallery"), {
+                        val files = chosen.map { it.file }
+                        scope.launch {
+                            val n = withContext(Dispatchers.IO) { files.count { com.deeper1deep.instantreplay.util.GalleryExporter.export(ctx, it) != com.deeper1deep.instantreplay.util.GalleryExporter.Result.FAILED } }
+                            android.widget.Toast.makeText(ctx, if (n == files.size) com.deeper1deep.instantreplay.i18n.tr("Saved to Gallery (Movies/Instant Replay)") else com.deeper1deep.instantreplay.i18n.tr("Couldn’t save to Gallery"), android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }, kind = BtnKind.Ghost)
+                    if (chosen.size >= 2) IRButton(tr("Merge"), {
+                        val ordered = chosen.sortedBy { it.file.lastModified() }
+                        merging = true; mergeState = com.deeper1deep.instantreplay.i18n.tr("Merging %d clips…", ordered.size)
+                        scope.launch {
+                            val dst = java.io.File(lib.dir, "Merged_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".mp4")
+                            val res = withContext(Dispatchers.IO) { com.deeper1deep.instantreplay.capture.ClipMerger.merge(ctx, ordered.map { it.file }, dst) }
+                            merging = false
+                            mergeState = when (res) {
+                                is com.deeper1deep.instantreplay.capture.ClipMerger.Result.Ok -> {
+                                    ordered.flatMap { metaStore.get(it.file.name).tags }.distinctBy { it.lowercase() }.forEach { t -> metaStore.addTag(listOf(res.file.name), t) }
+                                    endSelect(); metaTick++; reload()
+                                    com.deeper1deep.instantreplay.i18n.tr(if (res.lossless) tr("Merged without re-encoding. Original quality kept.") else tr("Merged (re-encoded). Your original clips were kept.")) +
+                                        (if (res.audioDropped) "\n" + com.deeper1deep.instantreplay.i18n.tr("Some clips had no audio, so the merged video is silent.") else "")
+                                }
+                                is com.deeper1deep.instantreplay.capture.ClipMerger.Result.Fail -> com.deeper1deep.instantreplay.i18n.tr(res.reason)
+                            }
+                        }
+                    }, kind = BtnKind.Ghost)
                     if (chosen.size == 1) {
-                        IRButton("Details", { details = chosen[0] }, kind = BtnKind.Ghost)
-                        IRButton("Edit", { onEdit(chosen[0]) }, kind = BtnKind.Ghost)
-                        IRButton("Rename", { renaming = chosen[0] }, kind = BtnKind.Ghost)
-                    } else IRButton("Tag", { batchTag = true }, kind = BtnKind.Ghost)
-                    IRButton("Delete · ${chosen.size}", { deleting = true }, kind = BtnKind.Danger)
+                        IRButton(tr("Details"), { details = chosen[0] }, kind = BtnKind.Ghost)
+                        IRButton(tr("Edit"), { onEdit(chosen[0]) }, kind = BtnKind.Ghost)
+                        IRButton(tr("Rename"), { renaming = chosen[0] }, kind = BtnKind.Ghost)
+                    } else IRButton(tr("Tag"), { batchTag = true }, kind = BtnKind.Ghost)
+                    IRButton(tr("Delete · %s", chosen.size), { deleting = true }, kind = BtnKind.Danger)
                 }
             }
         }
@@ -313,23 +343,31 @@ fun LibraryScreen(onPlay: (ReplayItem) -> Unit, onEdit: (ReplayItem) -> Unit) {
         var name by remember(item.file.name) { mutableStateOf(item.file.nameWithoutExtension) }
         var failed by remember { mutableStateOf(false) }
         AlertDialog(
-            containerColor = IR.SurfaceHi, onDismissRequest = { renaming = null }, title = { Text("Rename replay") },
+            containerColor = IR.SurfaceHi, onDismissRequest = { renaming = null }, title = { Text(tr("Rename replay")) },
             text = {
                 Column {
                     OutlinedTextField(name, { name = it; failed = false }, singleLine = true, isError = failed)
-                    if (failed) Text("That name is empty or already used.", color = IR.Danger, style = Type.Caption, modifier = Modifier.padding(top = 6.dp))
+                    if (failed) Text(tr("That name is empty or already used."), color = IR.Danger, style = Type.Caption, modifier = Modifier.padding(top = 6.dp))
                 }
             },
-            confirmButton = { TextButton({ if (lib.rename(item, name) != null) { renaming = null; endSelect(); reload() } else failed = true }) { Text("Rename") } },
-            dismissButton = { TextButton({ renaming = null }) { Text("Cancel") } },
+            confirmButton = { TextButton({ if (lib.rename(item, name) != null) { renaming = null; endSelect(); reload() } else failed = true }) { Text(tr("Rename")) } },
+            dismissButton = { TextButton({ renaming = null }) { Text(tr("Cancel")) } },
+        )
+    }
+    mergeState?.let { msg ->
+        AlertDialog(
+            containerColor = IR.SurfaceHi, onDismissRequest = { if (!merging) mergeState = null },
+            title = { Text(if (merging) com.deeper1deep.instantreplay.i18n.tr("Merge clips") else com.deeper1deep.instantreplay.i18n.tr("Merge result")) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(msg); if (merging) LinearProgressIndicator(Modifier.fillMaxWidth(), color = IR.Primary, trackColor = IR.Surface) } },
+            confirmButton = { if (!merging) TextButton({ mergeState = null }) { Text(tr("OK")) } },
         )
     }
     if (deleting) AlertDialog(
         containerColor = IR.SurfaceHi, onDismissRequest = { deleting = false },
-        title = { Text(if (chosen.size == 1) "Delete this replay?" else "Delete ${chosen.size} replays?") },
-        text = { Text("This can’t be undone.") },
-        confirmButton = { TextButton({ chosen.forEach { lib.delete(it) }; deleting = false; endSelect(); metaTick++; reload() }) { Text("Delete", color = IR.Danger) } },
-        dismissButton = { TextButton({ deleting = false }) { Text("Cancel") } },
+        title = { Text(if (chosen.size == 1) tr("Delete this replay?") else tr("Delete %s replays?", chosen.size)) },
+        text = { Text(tr("This can’t be undone.")) },
+        confirmButton = { TextButton({ chosen.forEach { lib.delete(it) }; deleting = false; endSelect(); metaTick++; reload() }) { Text(tr("Delete"), color = IR.Danger) } },
+        dismissButton = { TextButton({ deleting = false }) { Text(tr("Cancel")) } },
     )
     details?.let { item ->
         DetailsDialog(item, metaStore.get(item.file.name), tags.map { it.first },
@@ -351,22 +389,22 @@ internal fun DetailsDialog(item: ReplayItem, initial: ClipMeta, known: List<Stri
         containerColor = IR.SurfaceHi, onDismissRequest = onDismiss, title = { Text(item.file.nameWithoutExtension, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Tags", style = Type.Label)
-                if (tags.isEmpty()) Text("No tags yet", color = IR.TextDim, style = Type.Caption)
+                Text(tr("Tags"), style = Type.Label)
+                if (tags.isEmpty()) Text(tr("No tags yet"), color = IR.TextDim, style = Type.Caption)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     tags.forEach { t -> TagPill("$t  ✕") { tags = tags - t } }
                 }
-                OutlinedTextField(draft, { draft = it }, singleLine = true, label = { Text("New tag") }, modifier = Modifier.fillMaxWidth(),
-                    trailingIcon = { TextButton({ add(draft) }, enabled = draft.isNotBlank()) { Text("Add") } })
-                Text("Quick tags", color = IR.TextDim, style = Type.Caption)
+                OutlinedTextField(draft, { draft = it }, singleLine = true, label = { Text(tr("New tag")) }, modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = { TextButton({ add(draft) }, enabled = draft.isNotBlank()) { Text(tr("Add")) } })
+                Text(tr("Quick tags"), color = IR.TextDim, style = Type.Caption)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     (SUGGESTED_TAGS + known).distinctBy { it.lowercase() }.filter { s -> tags.none { it.equals(s, true) } }.forEach { s -> TagPill("+ $s") { add(s) } }
                 }
-                OutlinedTextField(note, { note = it }, label = { Text("Note") }, minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(note, { note = it }, label = { Text(tr("Note")) }, minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
             }
         },
-        confirmButton = { TextButton({ onSave(ClipMeta(if (draft.isNotBlank()) tags + normalizeTag(draft) else tags, note)) }) { Text("Save") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton({ onSave(ClipMeta(if (draft.isNotBlank()) tags + normalizeTag(draft) else tags, note)) }) { Text(tr("Save")) } },
+        dismissButton = { TextButton(onDismiss) { Text(tr("Cancel")) } },
     )
 }
 
@@ -375,16 +413,16 @@ internal fun DetailsDialog(item: ReplayItem, initial: ClipMeta, known: List<Stri
 private fun TagBatchDialog(known: List<String>, count: Int, onDismiss: () -> Unit, onApply: (String) -> Unit) {
     var draft by remember { mutableStateOf("") }
     AlertDialog(
-        containerColor = IR.SurfaceHi, onDismissRequest = onDismiss, title = { Text("Tag $count clips") },
+        containerColor = IR.SurfaceHi, onDismissRequest = onDismiss, title = { Text(tr("Tag %s clips", count)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(draft, { draft = it }, singleLine = true, label = { Text("Tag") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(draft, { draft = it }, singleLine = true, label = { Text(tr("Tag")) }, modifier = Modifier.fillMaxWidth())
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     (SUGGESTED_TAGS + known).distinctBy { it.lowercase() }.forEach { s -> TagPill(s) { draft = s } }
                 }
             }
         },
-        confirmButton = { TextButton({ onApply(draft) }, enabled = normalizeTag(draft).isNotEmpty()) { Text("Apply") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton({ onApply(draft) }, enabled = normalizeTag(draft).isNotEmpty()) { Text(tr("Apply")) } },
+        dismissButton = { TextButton(onDismiss) { Text(tr("Cancel")) } },
     )
 }

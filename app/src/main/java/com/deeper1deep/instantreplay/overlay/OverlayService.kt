@@ -1,5 +1,7 @@
 package com.deeper1deep.instantreplay.overlay
 
+import com.deeper1deep.instantreplay.i18n.tr
+
 import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Intent
@@ -27,6 +29,8 @@ import kotlin.math.abs
 
 /** Draggable floating button + small control panel shown above other apps. */
 class OverlayService : Service() {
+    override fun attachBaseContext(newBase: android.content.Context) { super.attachBaseContext(com.deeper1deep.instantreplay.i18n.Lang.wrap(newBase)) }
+
     private lateinit var wm: WindowManager
     private lateinit var prefs: Prefs
     private var bubble: ImageView? = null
@@ -70,7 +74,7 @@ class OverlayService : Service() {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(size / 4, size / 4, size / 4, size / 4)
             alpha = prefs.overlayAlpha
-            contentDescription = "Instant Replay controls"
+            contentDescription = tr("Instant Replay controls")
             background = ring("#6C7BFF")
             setColorFilter(Color.parseColor("#6C7BFF"), PorterDuff.Mode.SRC_IN)
         }
@@ -133,7 +137,7 @@ class OverlayService : Service() {
         }
         val st = RecorderState.state.value
         p.addView(TextView(this).apply {
-            text = "Recording · " + RecorderService.formatSecs(st.bufferedSeconds) + " buffered"
+            text = tr("Recording · ") + RecorderService.formatSecs(st.bufferedSeconds) + " buffered"
             setTextColor(Color.parseColor("#2BE4A0")); textSize = 12f
             setPadding(dp(8), dp(4), dp(8), dp(8))
         })
@@ -163,16 +167,16 @@ class OverlayService : Service() {
         cell(styled("2 min", "#1D2132", "#EEF0FA", false) { RecorderService.save(this, 120) })
         cell(styled("5 min", "#1D2132", "#EEF0FA", false) { RecorderService.save(this, 300) })
         p.addView(grid)
-        p.addView(styled("Replay Timeline", "#1D2132", "#8F9BFF", true) {
+        p.addView(styled(tr("Replay Timeline"), "#1D2132", "#8F9BFF", true) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_TIMELINE))
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun small(b: Button) = row.addView(b, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
-        small(styled("Open app", "#00000000", "#B7BDD6", false) {
+        small(styled(tr("Open app"), "#00000000", "#B7BDD6", false) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         })
-        small(styled("Hide", "#00000000", "#B7BDD6", false) { prefs.overlayVisible = false; stopSelf() })
-        small(styled("Stop", "#24FF6B86", "#FF6B86", true) { RecorderService.stop(this) })
+        small(styled(tr("Hide"), "#00000000", "#B7BDD6", false) { prefs.overlayVisible = false; stopSelf() })
+        small(styled(tr("Stop"), "#24FF6B86", "#FF6B86", true) { RecorderService.stop(this) })
         p.addView(row)
 
         val bp = bubbleParams!!
