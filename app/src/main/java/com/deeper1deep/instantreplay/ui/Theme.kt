@@ -94,6 +94,7 @@ object Shapes {
 }
 
 /** Inter (variable) bundled in res/font; weights resolved through font variations. */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 val Inter = FontFamily(
     listOf(400, 500, 600, 700).map { w ->
         Font(R.font.inter, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
