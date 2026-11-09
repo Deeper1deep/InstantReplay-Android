@@ -56,7 +56,7 @@ object ClipTrimmer {
     fun trimLossless(src: File, dst: File, startMs: Long, endMs: Long): File? {
         val total = durationMs(src)
         if (total <= 0 || endMs <= startMs) return null
-        val plan = ReplayPlan(listOf(Segment(src, 0L, total)), startMs.coerceAtLeast(0L), endMs.takeIf { it < total })
+        val plan = ReplayPlan(listOf(Segment(src, 0L, total)), startMs.coerceAtLeast(0L), trimEndMs = endMs.takeIf { it < total })
         return runCatching { ReplaySaver.save(plan, dst) }.getOrNull()
     }
 

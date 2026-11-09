@@ -3,20 +3,32 @@ package com.deeper1deep.instantreplay.capture
 import java.io.File
 
 /** A finished, independently playable buffer segment covering [startMs, endMs] in wall-clock time. */
-data class Segment(val file: File, val startMs: Long, val endMs: Long) {
+data class Segment(val file: File, val startMs: Long, val endMs: Long, val width: Int = 0, val height: Int = 0) {
     val durationMs: Long get() = endMs - startMs
+    fun sameGeometry(o: Segment) = width == o.width && height == o.height
+}
+
+/** Keeps only the newest unbroken run of segments that share the same video size (an orientation change splits runs). */
+internal fun trailingSameGeometry(sorted: List<Segment>): List<Segment> {
+    if (sorted.isEmpty()) return sorted
+    val last = sorted.last()
+    var i = sorted.size - 1
+    while (i > 0 && sorted[i - 1].sameGeometry(last)) i--
+    return sorted.subList(i, sorted.size)
 }
 
 /** Result of choosing which segments make up a replay of the last N seconds. */
 data class ReplayPlan(
     val segments: List<Segment>,
     val trimStartMs: Long,
+    /** True when older footage was left out because the screen orientation/size changed. */
+    val cutByGeometry: Boolean = false,
     /** Offset inside the LAST segment (from its start) where the clip ends; null = keep it whole. */
     val trimEndMs: Long? = null,
 )
 
 /** A range request resolved against what is still on disk. */
-data class RangePlan(val plan: ReplayPlan, val actualStartMs: Long, val actualEndMs: Long, val clamped: Boolean)
+data class RangePlan(val plan: ReplayPlan, val actualStartMs: Long, val actualEndMs: Long, val clamped: Boolean, val cutByGeometry: Boolean = false)
 
 object ReplayPlanner {
     /**
@@ -28,10 +40,12 @@ object ReplayPlanner {
         val sorted = all.sortedBy { it.startMs }
         val end = sorted.last().endMs
         val cutoff = end - seconds * 1000L
-        val chosen = sorted.filter { it.endMs > cutoff }
-        if (chosen.isEmpty()) return null
+        val inWindow = sorted.filter { it.endMs > cutoff }
+        if (inWindow.isEmpty()) return null
+        // Never join clips of different sizes (rotation): use the newest run of identical geometry.
+        val chosen = trailingSameGeometry(inWindow)
         val trim = (cutoff - chosen.first().startMs).coerceAtLeast(0L)
-        return ReplayPlan(chosen, trim)
+        return ReplayPlan(chosen, trim, cutByGeometry = chosen.size < inWindow.size)
     }
 
     /**
@@ -42,16 +56,18 @@ object ReplayPlanner {
     fun planRange(all: List<Segment>, startMs: Long, endMs: Long): RangePlan? {
         if (all.isEmpty() || endMs <= startMs) return null
         val sorted = all.sortedBy { it.startMs }
-        val chosen = sorted.filter { it.endMs > startMs && it.startMs < endMs }
-        if (chosen.isEmpty()) return null
+        val overlapping = sorted.filter { it.endMs > startMs && it.startMs < endMs }
+        if (overlapping.isEmpty()) return null
+        val chosen = trailingSameGeometry(overlapping)
+        val cut = chosen.size < overlapping.size
         val first = chosen.first(); val last = chosen.last()
         val effStart = maxOf(startMs, first.startMs)
         val effEnd = minOf(endMs, last.endMs)
         if (effEnd <= effStart) return null
         val trimEnd = (effEnd - last.startMs).takeIf { it < last.durationMs }
         return RangePlan(
-            ReplayPlan(chosen, effStart - first.startMs, trimEnd),
-            effStart, effEnd, clamped = effStart > startMs || effEnd < endMs,
+            ReplayPlan(chosen, effStart - first.startMs, cut, trimEnd),
+            effStart, effEnd, clamped = effStart > startMs || effEnd < endMs, cutByGeometry = cut,
         )
     }
 }
@@ -69,9 +85,10 @@ class SegmentStore(val dir: File) {
     fun newPartFile(startMs: Long) = File(dir, "seg_$startMs.part")
 
     /** Renames a finished part file to its final name. */
-    fun finish(part: File, startMs: Long, endMs: Long): Segment? {
-        val target = File(dir, "seg_${startMs}_$endMs.mp4")
-        return if (part.renameTo(target)) Segment(target, startMs, endMs) else null
+    fun finish(part: File, startMs: Long, endMs: Long, width: Int = 0, height: Int = 0): Segment? {
+        val geo = if (width > 0 && height > 0) "_${width}x$height" else ""
+        val target = File(dir, "seg_${startMs}_$endMs$geo.mp4")
+        return if (part.renameTo(target)) Segment(target, startMs, endMs, width, height) else null
     }
 
     @Synchronized
@@ -106,11 +123,12 @@ class SegmentStore(val dir: File) {
     companion object {
         /** Process-wide: the UI (timeline) and the recorder service both lock segments they read. */
         private val inUse = HashSet<String>()
-        private val NAME = Regex("""seg_(\d+)_(\d+)\.mp4""")
+        private val NAME = Regex("""seg_(\d+)_(\d+)(?:_(\d+)x(\d+))?\.mp4""")
 
         fun parse(file: File): Segment? {
             val m = NAME.matchEntire(file.name) ?: return null
-            return Segment(file, m.groupValues[1].toLong(), m.groupValues[2].toLong())
+            return Segment(file, m.groupValues[1].toLong(), m.groupValues[2].toLong(),
+                m.groupValues[3].toIntOrNull() ?: 0, m.groupValues[4].toIntOrNull() ?: 0)
         }
     }
 }

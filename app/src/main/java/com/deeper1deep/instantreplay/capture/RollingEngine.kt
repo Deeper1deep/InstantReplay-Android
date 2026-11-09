@@ -51,7 +51,21 @@ object EncoderConfig {
         return Out(w, h, useFps, bitrate)
     }
 
+    /** One step smaller (same aspect ratio) for encoders that reject a size. */
+    fun shrink(o: Out): Out = o.copy(width = even((o.width * 0.75).toInt()), height = even((o.height * 0.75).toInt()))
+
     private fun even(v: Int) = max(2, v and 1.inv())
+}
+
+/** Real physical size of the default display in its CURRENT rotation (not the app window, not a cached value). */
+object DisplayGeometry {
+    @Suppress("DEPRECATION")
+    fun real(context: Context): DisplayMetrics {
+        val dm = DisplayMetrics()
+        val d = context.getSystemService(DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        d.getRealMetrics(dm)
+        return dm
+    }
 }
 
 /**
@@ -74,6 +88,16 @@ class RollingEngine(
     private var inputSurface: Surface? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var videoThread: Thread? = null
+    @Volatile private var videoGen = 0
+    private val reconfLock = Object()
+    private var reconfThread: android.os.HandlerThread? = null
+    private var reconfHandler: android.os.Handler? = null
+    private var displayListener: DisplayManager.DisplayListener? = null
+    private var density = 0
+    @Volatile private var contentSize: Pair<Int, Int>? = null
+    @Volatile private var singleAppSuspected = false
+    private var segW = 0
+    private var segH = 0
 
     private var audioCodec: MediaCodec? = null
     private var audioRecord: AudioRecord? = null
@@ -98,12 +122,23 @@ class RollingEngine(
     @Volatile var audioRunning = false
         private set
 
-    lateinit var config: EncoderConfig.Out
+    @Volatile lateinit var config: EncoderConfig.Out
         private set
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
             if (running.get()) onFatal("Screen capture was stopped by the system")
+        }
+
+        /** API 34+: the captured surface changed size (single-app window resized / rotated). */
+        override fun onCapturedContentResize(width: Int, height: Int) {
+            reconfHandler?.post {
+                contentSize = width to height
+                val real = DisplayGeometry.real(context)
+                singleAppSuspected = !(width == real.widthPixels && height == real.heightPixels) &&
+                    !(width == real.heightPixels && height == real.widthPixels)
+                scheduleAdapt()
+            }
         }
 
         override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
@@ -113,38 +148,116 @@ class RollingEngine(
         }
     }
 
+    /** Size of what is really being captured right now (display in its current rotation, or the single app's window). */
+    private fun currentSource(): Pair<Int, Int> {
+        val cs = contentSize
+        if (singleAppSuspected && cs != null) return cs
+        val real = DisplayGeometry.real(context)
+        return real.widthPixels to real.heightPixels
+    }
+
+    private fun computeConfig(w: Int, h: Int) = EncoderConfig.compute(w, h, prefs.quality, prefs.fps, prefs.compression, prefs.lightMode)
+
+    /** Creates + starts an AVC surface encoder; steps the size down if the codec rejects it. */
+    private fun openEncoder(start: EncoderConfig.Out): Triple<MediaCodec, Surface, EncoderConfig.Out> {
+        var c = start
+        var last: Throwable? = null
+        repeat(4) {
+            try {
+                val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, c.width, c.height).apply {
+                    setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                    setInteger(MediaFormat.KEY_BIT_RATE, c.bitrate)
+                    setInteger(MediaFormat.KEY_FRAME_RATE, c.fps)
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                    setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+                    // Repeat last frame when screen is static so segments never starve.
+                    setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L / max(1, c.fps / 2))
+                }
+                val vc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                try {
+                    vc.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    val surf = vc.createInputSurface()
+                    vc.start()
+                    return Triple(vc, surf, c)
+                } catch (t: Throwable) { runCatching { vc.release() }; throw t }
+            } catch (t: Throwable) {
+                last = t; c = EncoderConfig.shrink(c)
+            }
+        }
+        throw IllegalStateException("No supported video size (${start.width}x${start.height}): ${last?.message}")
+    }
+
     @SuppressLint("MissingPermission")
     fun start(metrics: DisplayMetrics, withAudio: Boolean) {
         check(running.compareAndSet(false, true)) { "already running" }
-        config = EncoderConfig.compute(
-            metrics.widthPixels, metrics.heightPixels, prefs.quality, prefs.fps,
-            prefs.compression, prefs.lightMode,
-        )
+        density = metrics.densityDpi
+        val (sw, sh) = currentSource()
         projection.registerCallback(projectionCallback, null)
+        reconfThread = android.os.HandlerThread("ir-reconf").also { it.start() }
+        reconfHandler = android.os.Handler(reconfThread!!.looper)
 
-        val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, config.width, config.height).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, config.bitrate)
-            setInteger(MediaFormat.KEY_FRAME_RATE, config.fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-            setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-            // Repeat last frame when screen is static so segments never starve.
-            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L / max(1, config.fps / 2))
-        }
-        val vc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        vc.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        inputSurface = vc.createInputSurface()
-        vc.start()
+        val (vc, surface, cfg) = openEncoder(computeConfig(sw, sh))
+        config = cfg
+        inputSurface = surface
         videoCodec = vc
 
         virtualDisplay = projection.createVirtualDisplay(
-            "InstantReplay", config.width, config.height, metrics.densityDpi,
+            "InstantReplay", config.width, config.height, density,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, inputSurface, null, null,
         )
 
+        // Follow rotations / size changes of the real display for the whole session.
+        val dmgr = context.getSystemService(DisplayManager::class.java)
+        displayListener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) {}
+            override fun onDisplayRemoved(displayId: Int) {}
+            override fun onDisplayChanged(displayId: Int) { if (displayId == android.view.Display.DEFAULT_DISPLAY) scheduleAdapt() }
+        }.also { dmgr.registerDisplayListener(it, reconfHandler) }
+
         audioWanted = withAudio && startAudio()
-        videoThread = Thread({ videoLoop(vc) }, "ir-video").also { it.start() }
+        val gen = videoGen
+        videoThread = Thread({ videoLoop(vc, gen) }, "ir-video").also { it.start() }
     }
+
+    /** Debounced: re-measure the source shortly after the last change (rotation fires several events). */
+    private fun scheduleAdapt() {
+        val h = reconfHandler ?: return
+        h.removeCallbacks(adaptRunnable)
+        h.postDelayed(adaptRunnable, 350)
+    }
+    private val adaptRunnable = Runnable {
+        if (running.get()) runCatching { val (w, h) = currentSource(); reconfigure(w, h) }.onFailure { Log.w(tag, "reconfigure failed: ${it.message}") }
+    }
+
+    /**
+     * Rebuilds the video encoder for a new source size without stopping the session: the current segment is
+     * finalised (kept on disk), a new encoder + surface are attached to the same VirtualDisplay, and the next
+     * segment starts with the new size. Segments record their size in their file name so replays never mix sizes.
+     */
+    private fun reconfigure(srcW: Int, srcH: Int) { synchronized<Unit>(reconfLock) {
+        if (!running.get()) return@synchronized
+        val target = computeConfig(srcW, srcH)
+        if (target.width == config.width && target.height == config.height) return@synchronized
+        Log.i(tag, "geometry ${config.width}x${config.height} -> ${target.width}x${target.height}")
+        val (vc, surface, cfg) = openEncoder(target)
+        if (cfg.width == config.width && cfg.height == config.height) { runCatching { vc.stop(); vc.release(); surface.release() }; return@synchronized }
+        val oldCodec = videoCodec; val oldSurface = inputSurface; val oldThread = videoThread
+        synchronized(lock) {
+            closeSegmentLocked(System.currentTimeMillis())   // finalise what was recorded at the old size
+            videoFormat = null                                // next segment waits for the new encoder's format
+            videoGen++
+            config = cfg
+        }
+        videoCodec = vc; inputSurface = surface
+        virtualDisplay?.setSurface(surface)
+        virtualDisplay?.resize(cfg.width, cfg.height, density)
+        val gen = videoGen
+        videoThread = Thread({ videoLoop(vc, gen) }, "ir-video").also { it.start() }
+        runCatching { oldThread?.join(800) }
+        runCatching { oldCodec?.stop() }; runCatching { oldCodec?.release() }; runCatching { oldSurface?.release() }
+        runCatching { vc.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) }
+        Unit
+    } }
 
     /** Starts AudioPlaybackCapture; returns false (and records without audio) if unavailable. */
     @SuppressLint("MissingPermission")
@@ -235,17 +348,17 @@ class RollingEngine(
         }
     }
 
-    private fun videoLoop(codec: MediaCodec) {
+    private fun videoLoop(codec: MediaCodec, gen: Int) {
         val info = MediaCodec.BufferInfo()
         try {
-            while (running.get()) {
+            while (running.get() && gen == videoGen) {
                 val idx = codec.dequeueOutputBuffer(info, 50_000)
                 when {
-                    idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> synchronized(lock) { videoFormat = codec.outputFormat }
+                    idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> synchronized(lock) { if (gen == videoGen) videoFormat = codec.outputFormat }
                     idx >= 0 -> {
                         val out = codec.getOutputBuffer(idx)
                         if (out != null && info.size > 0 && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                            writeVideo(out, info, codec)
+                            writeVideo(out, info, gen)
                         }
                         codec.releaseOutputBuffer(idx, false)
                     }
@@ -253,7 +366,7 @@ class RollingEngine(
                 if (usageLow()) { onFatal("Storage is almost full - recording stopped safely"); break }
             }
         } catch (t: Throwable) {
-            if (running.get()) onFatal("Encoder error: ${t.message}")
+            if (running.get() && gen == videoGen) onFatal("Encoder error: ${t.message}")
         }
     }
 
@@ -265,9 +378,10 @@ class RollingEngine(
         return store.dir.usableSpace < MIN_FREE_BYTES
     }
 
-    private fun writeVideo(buf: java.nio.ByteBuffer, info: MediaCodec.BufferInfo, codec: MediaCodec) {
+    private fun writeVideo(buf: java.nio.ByteBuffer, info: MediaCodec.BufferInfo, gen: Int) {
         val key = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
         synchronized(lock) {
+            if (gen != videoGen) return   // frame from a retired encoder (old size)
             val now = System.currentTimeMillis()
             lastFrameMs = now
             val vf = videoFormat ?: return
@@ -305,6 +419,7 @@ class RollingEngine(
         audioTrack = if (audioWanted) audioFormat?.let { m.addTrack(it) } ?: -1 else -1
         m.start()
         muxer = m; partFile = part; segStartMs = nowMs; segBasePtsUs = basePts
+        segW = config.width; segH = config.height
     }
 
     private fun closeSegmentLocked(endMs: Long) {
@@ -313,7 +428,7 @@ class RollingEngine(
         try { m.release() } catch (_: Throwable) {}
         muxer = null; videoTrack = -1; audioTrack = -1
         partFile?.let { p ->
-            if (p.length() > 0) store.finish(p, segStartMs, endMs) else p.delete()
+            if (p.length() > 0) store.finish(p, segStartMs, endMs, segW, segH) else p.delete()
         }
         partFile = null
         store.prune(endMs, prefs.bufferMinutes * 60_000L + segmentLenMs * 3, prefs.maxBufferMb * 1024L * 1024L)
@@ -323,24 +438,26 @@ class RollingEngine(
     /** Stops everything. The in-progress segment is finalized so its last seconds remain usable. */
     fun stop() {
         if (!running.compareAndSet(true, false)) return
+        runCatching { displayListener?.let { context.getSystemService(DisplayManager::class.java).unregisterDisplayListener(it) } }
+        reconfHandler?.removeCallbacksAndMessages(null)
         runCatching { projection.unregisterCallback(projectionCallback) }
         runCatching { audioRecord?.stop() }
-        listOf(videoThread, audioThread, audioEncodeThread).forEach { runCatching { it?.join(500) } }
-        synchronized(lock) { closeSegmentLocked(System.currentTimeMillis()) }
-        runCatching { virtualDisplay?.release() }
-        runCatching { inputSurface?.release() }
-        runCatching { videoCodec?.stop(); videoCodec?.release() }
-        runCatching { audioCodec?.stop(); audioCodec?.release() }
-        runCatching { audioRecord?.release() }
+        synchronized(reconfLock) {   // wait for an in-flight reconfigure to finish before tearing down
+            listOf(videoThread, audioThread, audioEncodeThread).forEach { runCatching { it?.join(500) } }
+            synchronized(lock) { closeSegmentLocked(System.currentTimeMillis()) }
+            runCatching { virtualDisplay?.release() }
+            runCatching { inputSurface?.release() }
+            runCatching { videoCodec?.stop(); videoCodec?.release() }
+            runCatching { audioCodec?.stop(); audioCodec?.release() }
+            runCatching { audioRecord?.release() }
+        }
+        runCatching { reconfThread?.quitSafely() }
         runCatching { projection.stop() }
         audioRunning = false
     }
 
-    /** Resizes the virtual display on rotation without recreating the session. */
-    fun onConfigurationChanged(metrics: DisplayMetrics) {
-        // The encoder surface has fixed size; keep the display at encoder size and let the system letterbox.
-        virtualDisplay?.resize(config.width, config.height, metrics.densityDpi)
-    }
+    /** The device was rotated / resized: re-measure the source and rebuild the encoder if the size changed. */
+    fun onConfigurationChanged(@Suppress("UNUSED_PARAMETER") metrics: DisplayMetrics) = scheduleAdapt()
 
     /** Asks the encoder for a keyframe (used so a save can include fresh data quickly). */
     fun requestKeyFrame() {

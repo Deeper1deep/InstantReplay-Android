@@ -7,7 +7,7 @@ import java.io.File
 
 /** Outcome of exporting a time range of the rolling buffer. */
 sealed interface ExportResultUi {
-    data class Ok(val file: File, val startMs: Long, val endMs: Long, val clamped: Boolean) : ExportResultUi
+    data class Ok(val file: File, val startMs: Long, val endMs: Long, val clamped: Boolean, val cutByGeometry: Boolean = false) : ExportResultUi
     data class Failed(val reason: String) : ExportResultUi
 }
 
@@ -30,8 +30,8 @@ object RangeExporter {
                 if (rp.plan.segments.any { !it.file.exists() }) continue
                 var file = ReplaySaver.save(rp.plan, out)
                     ?: return ExportResultUi.Failed("No data could be written.")
-                if (applyCrop) file = cropIfNeeded(context, file)
-                return ExportResultUi.Ok(file, rp.actualStartMs, rp.actualEndMs, rp.clamped)
+                if (applyCrop) file = cropIfNeeded(context, file, portrait = rp.plan.segments.last().let { if (it.width > 0) it.height >= it.width else null })
+                return ExportResultUi.Ok(file, rp.actualStartMs, rp.actualEndMs, rp.clamped, rp.cutByGeometry)
             } catch (t: Throwable) {
                 out.delete()
                 return ExportResultUi.Failed(t.message ?: "Unknown error")
@@ -42,13 +42,18 @@ object RangeExporter {
         return ExportResultUi.Failed("The buffer changed while saving. Try again.")
     }
 
-    /** Same status-bar crop the quick-save path uses (full-screen capture only). */
-    private fun cropIfNeeded(context: Context, file: File): File {
+    /**
+     * Status-bar crop (full-screen capture only). Skipped for landscape clips: there the band is not a fixed
+     * top strip of the frame, and cropping would remove real content. [portrait] null = unknown (assume portrait).
+     */
+    fun cropIfNeeded(context: Context, file: File, portrait: Boolean?): File {
         val prefs = Prefs(context)
         val single = Build.VERSION.SDK_INT >= 34 && prefs.singleAppCapture
-        if (!prefs.cropStatusBar || single) return file
+        if (!prefs.cropStatusBar || single || portrait == false) return file
         val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
         val sb = if (id > 0) context.resources.getDimensionPixelSize(id) else 0
-        return StatusBarCropper.crop(context, file, sb, context.resources.displayMetrics.heightPixels) ?: file
+        val real = DisplayGeometry.real(context)
+        val portraitHeight = maxOf(real.widthPixels, real.heightPixels)   // independent of the current rotation
+        return StatusBarCropper.crop(context, file, sb, portraitHeight) ?: file
     }
 }

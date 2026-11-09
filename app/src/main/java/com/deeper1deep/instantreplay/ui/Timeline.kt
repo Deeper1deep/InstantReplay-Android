@@ -160,10 +160,12 @@ fun TimelineScreen(onBack: () -> Unit, onOpenClip: (ReplayItem) -> Unit, onLibra
                     if (toLibrary) {
                         val f = r.file
                         saved = ReplayItem(f, withContext(Dispatchers.IO) { ClipTrimmer.durationMs(f) }, f.length(), f.lastModified())
-                        if (r.clamped) message = "Part of your selection had already expired, so the saved clip is shorter."
+                        if (r.cutByGeometry) message = "The screen orientation changed inside your selection, so only the part after the change was saved."
+                        else if (r.clamped) message = "Part of your selection had already expired, so the saved clip is shorter."
                     } else {
                         previewFile = r.file
-                        if (r.clamped) message = "Part of your selection has expired; the preview shows what is left."
+                        if (r.cutByGeometry) message = "The screen orientation changed inside your selection, so the preview shows only the part after the change."
+                        else if (r.clamped) message = "Part of your selection has expired; the preview shows what is left."
                     }
                 }
                 is ExportResultUi.Failed -> message = r.reason
@@ -236,6 +238,8 @@ fun TimelineScreen(onBack: () -> Unit, onOpenClip: (ReplayItem) -> Unit, onLibra
                         val a = x(s.startMs).coerceIn(0f, w); val b = x(s.endMs).coerceIn(0f, w)
                         if (b > a) drawRect(primary.copy(alpha = 0.32f), Offset(a, 18f), Size(b - a, h - 36f))
                     }
+                    // orientation / size changes
+                    segs.zipWithNext().forEach { (a, b) -> if (!a.sameGeometry(b)) { val gx = x(b.startMs); if (gx in 0f..w) drawLine(Color(0xFFF5B14C), Offset(gx, 4f), Offset(gx, h - 4f), 3f) } }
                     // selection
                     val sx = x(selStart); val ex = x(selEnd)
                     drawRect(primary.copy(alpha = 0.22f), Offset(sx.coerceIn(0f, w), 18f), Size((ex.coerceIn(0f, w) - sx.coerceIn(0f, w)).coerceAtLeast(0f), h - 36f))
@@ -257,6 +261,7 @@ fun TimelineScreen(onBack: () -> Unit, onOpenClip: (ReplayItem) -> Unit, onLibra
                 Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Legend(IR.Primary.copy(alpha = 0.5f), "Available")
                     Legend(IR.Outline, "Expired / not recorded")
+                    if (segs.zipWithNext().any { (a, b) -> !a.sameGeometry(b) }) Legend(IR.Warn, "Rotation")
                 }
             }
             if (expiredPart > 500) Notice("${fmtMs(expiredPart)} of the selection has expired from the buffer. Only the available part will be saved.", IR.Warn)

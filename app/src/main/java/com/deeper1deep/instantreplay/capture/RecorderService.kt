@@ -117,14 +117,13 @@ class RecorderService : Service() {
             store.lock(plan.segments)
             try {
                 var out = ReplaySaver.save(plan, java.io.File(library.dir, ReplaySaver.fileName()))
-                if (out != null && prefs.cropStatusBar && !singleAppMode()) {
-                    val id = resources.getIdentifier("status_bar_height", "dimen", "android")
-                    val sb = if (id > 0) resources.getDimensionPixelSize(id) else 0
-                    val screenH = resources.displayMetrics.heightPixels
-                    out = StatusBarCropper.crop(this, out, sb, screenH) ?: out
+                if (out != null) {
+                    val g = plan.segments.last()
+                    out = RangeExporter.cropIfNeeded(this, out, portrait = if (g.width > 0) g.height >= g.width else null)
                 }
                 if (out != null) {
-                    RecorderState.update { it.copy(saving = false, message = "Replay saved: ${out.name}") }
+                    val note = if (plan.cutByGeometry) " (only the part since the orientation change)" else ""
+                    RecorderState.update { it.copy(saving = false, message = "Replay saved: ${out.name}$note") }
                     notifyEvent("Replay saved", out.name)
                 } else {
                     RecorderState.update { it.copy(saving = false, message = "Save failed") }
