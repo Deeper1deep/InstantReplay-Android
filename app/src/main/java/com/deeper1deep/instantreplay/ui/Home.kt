@@ -98,10 +98,10 @@ fun HomeScreen(
 
     Page("Instant Replay", leading = {
         Box(
-            Modifier.padding(end = 10.dp).size(34.dp).clip(RoundedCornerShape(11.dp))
+            Modifier.padding(end = 10.dp).size(36.dp).clip(RoundedCornerShape(12.dp))
                 .background(Brush.linearGradient(listOf(IR.Primary, IR.Violet))),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+        ) { Icon(androidx.compose.ui.res.painterResource(com.deeper1deep.instantreplay.R.drawable.ic_overlay_replay), null, tint = Color.White, modifier = Modifier.size(22.dp)) }
     }, actions = {
         Box(Modifier.clip(RoundedCornerShape(999.dp)).background(IR.Surface).border(1.dp, IR.OutlineSoft, RoundedCornerShape(999.dp)).padding(horizontal = 10.dp, vertical = 5.dp)) {
             Text("v${BuildConfig.VERSION_NAME}", color = IR.TextDim, style = Type.Caption.copy(fontSize = 11.sp))
