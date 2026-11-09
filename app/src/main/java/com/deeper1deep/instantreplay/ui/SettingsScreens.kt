@@ -21,6 +21,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -275,6 +276,15 @@ fun AboutScreen(onBack: () -> Unit) {
                 }
             }
             if (status.isNotEmpty()) Text(status, color = IR.Warn, style = Type.Body)
+            IRCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Instant Replay", style = Type.Heading)
+                    Text("© 2026 Deeper1deep. All rights reserved.", color = IR.TextDim, style = Type.Body)
+                    IRButton("Contact the developer", {
+                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/llil7y")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }, Modifier.fillMaxWidth().height(48.dp), BtnKind.Secondary, icon = Icons.AutoMirrored.Rounded.Send)
+                }
+            }
             Text("Updates come from this project’s public releases, are checked by SHA-256 and signing certificate, and install through the official Android installer. Your replays and settings are kept.", color = IR.TextDim, style = Type.Caption)
         }
     }
