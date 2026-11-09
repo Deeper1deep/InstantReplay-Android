@@ -279,7 +279,7 @@ fun AboutScreen(onBack: () -> Unit) {
             IRCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Instant Replay", style = Type.Heading)
-                    Text("© 2026 Deeper1deep. All rights reserved.", color = IR.TextDim, style = Type.Body)
+                    Text("© 2026 Deeper. All rights reserved.", color = IR.TextDim, style = Type.Body)
                     IRButton("Contact the developer", {
                         runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/llil7y")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     }, Modifier.fillMaxWidth().height(48.dp), BtnKind.Secondary, icon = Icons.AutoMirrored.Rounded.Send)
