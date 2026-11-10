@@ -135,13 +135,13 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    if (state.recording) formatClock(state.bufferedSeconds) else "${prefs.bufferMinutes}:00",
+                    if (state.recording) formatClock(state.cycleSeconds) else "${prefs.bufferMinutes}:00",
                     style = Type.Display, color = if (state.recording) IR.Text else IR.TextDim,
-                    modifier = Modifier.semantics { contentDescription = if (state.recording) tr("Buffered %s seconds", state.bufferedSeconds) else tr("Buffer length %s minutes", prefs.bufferMinutes) },
+                    modifier = Modifier.semantics { contentDescription = if (state.recording) tr("Buffered %s seconds", state.cycleSeconds) else tr("Buffer length %s minutes", prefs.bufferMinutes) },
                 )
                 Text(if (state.recording) "buffered and ready to save" else "will be kept once recording starts", color = IR.TextDim, style = Type.Body)
                 Spacer(Modifier.height(8.dp))
-                val frac = if (state.recording) (state.bufferedSeconds / (prefs.bufferMinutes * 60f)).coerceIn(0.02f, 1f) else 0f
+                val frac = if (state.recording) (state.cycleSeconds / (prefs.bufferMinutes * 60f)).coerceIn(0.02f, 1f) else 0f
                 Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)).background(Color(0xFF1B2030))) {
                     if (frac > 0f) Box(Modifier.fillMaxWidth(frac).height(6.dp).clip(RoundedCornerShape(999.dp))
                         .background(Brush.horizontalGradient(listOf(IR.Rec, IR.Primary))))

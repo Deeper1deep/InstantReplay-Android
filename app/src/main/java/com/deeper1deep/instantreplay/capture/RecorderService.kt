@@ -30,6 +30,7 @@ class RecorderService : Service() {
     private var engine: RollingEngine? = null
     private lateinit var store: SegmentStore
     private lateinit var prefs: Prefs
+    private var startElapsedMs = 0L
     private lateinit var library: ReplayLibrary
     private val saver = Executors.newSingleThreadExecutor()
     private val ticker = android.os.Handler(android.os.Looper.getMainLooper())
@@ -80,8 +81,9 @@ class RecorderService : Service() {
                 checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
             e.start(dm, wantAudio)
             engine = e
+            startElapsedMs = android.os.SystemClock.elapsedRealtime()
             RecorderState.update {
-                it.copy(recording = true, startedAtMs = System.currentTimeMillis(),
+                it.copy(recording = true, cycleSeconds = 0, startedAtMs = System.currentTimeMillis(),
                     audioActive = e.audioRunning, message = if (prefs.audioEnabled && !e.audioRunning)
                         tr("Recording without audio (permission missing or blocked by the app)") else null)
             }
@@ -103,7 +105,8 @@ class RecorderService : Service() {
         val capped = minOf(seconds, prefs.bufferMinutes * 60)
         // Black-screen hint: no frames for a while usually means a protected (FLAG_SECURE/DRM) window.
         val stale = e.lastFrameMs != 0L && System.currentTimeMillis() - e.lastFrameMs > 15_000
-        RecorderState.update { it.copy(bufferedSeconds = capped, blackScreenHint = stale) }
+        val cycle = com.deeper1deep.instantreplay.data.BufferClock.cycleSeconds(android.os.SystemClock.elapsedRealtime() - startElapsedMs, prefs.bufferMinutes)
+        RecorderState.update { it.copy(bufferedSeconds = capped, cycleSeconds = cycle, blackScreenHint = stale) }
         val nm = getSystemService(NotificationManager::class.java)
         nm.notify(NOTIF_ID, buildNotification(tr("Buffering last %s", formatSecs(capped))))
     }
@@ -164,7 +167,7 @@ class RecorderService : Service() {
         engine = null
         store.clearAll()
         stopService(Intent(this, OverlayService::class.java))
-        RecorderState.update { it.copy(recording = false, bufferedSeconds = 0, saving = false, audioActive = false) }
+        RecorderState.update { it.copy(recording = false, bufferedSeconds = 0, cycleSeconds = 0, saving = false, audioActive = false) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

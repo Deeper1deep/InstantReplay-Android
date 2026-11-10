@@ -8,6 +8,8 @@ data class RecState(
     val recording: Boolean = false,
     val startedAtMs: Long = 0L,
     val bufferedSeconds: Int = 0,
+    /** Looping position inside the current buffer cycle (display only). */
+    val cycleSeconds: Int = 0,
     val saving: Boolean = false,
     val message: String? = null,
     val audioActive: Boolean = false,
