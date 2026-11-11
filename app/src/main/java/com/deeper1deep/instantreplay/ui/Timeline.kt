@@ -156,7 +156,7 @@ fun TimelineScreen(onBack: () -> Unit, onOpenClip: (ReplayItem) -> Unit, onLibra
         scope.launch {
             val out = if (toLibrary) File(lib.dir, ReplaySaver.fileName())
             else File(ctx.cacheDir, "preview/preview_${System.currentTimeMillis()}.mp4").also { it.parentFile?.mkdirs() }
-            val r = withContext(Dispatchers.IO) { RangeExporter.export(ctx, store, selStart, selEnd, out, applyCrop = toLibrary) }
+            val r = withContext(Dispatchers.IO) { RangeExporter.export(ctx, store, selStart, selEnd, out, applyCrop = toLibrary).also { if (toLibrary && it is ExportResultUi.Ok && Prefs(ctx).tagWithApp) com.deeper1deep.instantreplay.capture.AppTagger.tag(ctx, it.file, it.startMs, it.endMs) } }
             when (r) {
                 is ExportResultUi.Ok -> {
                     if (toLibrary) {

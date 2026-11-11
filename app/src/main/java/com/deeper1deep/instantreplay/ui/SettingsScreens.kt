@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -115,6 +116,17 @@ fun SettingsScreen(onOpenStorage: () -> Unit, onOpenAbout: () -> Unit, onRequest
     var single by remember { mutableStateOf(p.singleAppCapture) }
     var crop by remember { mutableStateOf(p.cropStatusBar) }
     var gallery by remember { mutableStateOf(p.copyToGallery) }
+    var postRoll by remember { mutableStateOf(p.postRollSeconds) }
+    var shake by remember { mutableStateOf(p.shakeToSave) }
+    var shakeLevel by remember { mutableStateOf(p.shakeLevel) }
+    var tagApp by remember { mutableStateOf(p.tagWithApp) }
+    var usageOk by remember { mutableStateOf(com.deeper1deep.instantreplay.capture.AppTagger.hasAccess(ctx)) }
+    androidx.compose.runtime.DisposableEffect(ctx) {
+        val lc = (ctx as? androidx.lifecycle.LifecycleOwner)?.lifecycle
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) usageOk = com.deeper1deep.instantreplay.capture.AppTagger.hasAccess(ctx) }
+        lc?.addObserver(obs)
+        onDispose { lc?.removeObserver(obs) }
+    }
     var language by remember { mutableStateOf(p.language) }
     var tick by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
@@ -161,6 +173,30 @@ fun SettingsScreen(onOpenStorage: () -> Unit, onOpenAbout: () -> Unit, onRequest
                 ToggleRow(tr("Crop status bar (full screen only)"), tr("Removes the top bar from clips when recording the whole screen"), crop) { crop = it; p.cropStatusBar = it }
                 Divider()
                 LabeledSlider(tr("Opacity"), tr("How visible the button is"), "${(alpha * 100).toInt()}%", alpha, 0.3f..1f) { alpha = it; p.overlayAlpha = it }
+            }
+
+            SettingsGroup(tr("Smart save")) {
+                Text(tr("Keep recording after you save"), style = Type.Label, modifier = Modifier.padding(top = 12.dp))
+                Text(tr("Adds the next seconds to the clip, so a late tap still gets the whole moment"), color = IR.TextDim, style = Type.Caption, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+                ChipRow(Prefs.POST_ROLL_CHOICES, postRoll, { if (it == 0) tr("Off") else tr("+%s s", it) }) { postRoll = it; p.postRollSeconds = it }
+                Divider()
+                ToggleRow(tr("Shake to save"), tr("Shake the phone twice to save the last 30 seconds"), shake) { shake = it; p.shakeToSave = it }
+                if (shake) {
+                    Text(tr("Shake sensitivity"), style = Type.Label, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
+                    ChipRow(listOf(0, 1, 2), shakeLevel, { tr(when (it) { 0 -> "Low"; 2 -> "High"; else -> "Medium" }) }) { shakeLevel = it; p.shakeLevel = it }
+                    Spacer(Modifier.height(10.dp))
+                }
+                Divider()
+                ToggleRow(tr("Tag clips with the app name"), tr("Needs Usage Access. Adds the app (or game) that was on screen as a tag"), tagApp) {
+                    tagApp = it; p.tagWithApp = it
+                    if (it && !usageOk) ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                if (tagApp) {
+                    Divider()
+                    SettingRow(tr("Usage Access"), tr("Lets the app see which app was in front")) {
+                        PermStatus(usageOk) { ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }
+                }
             }
 
             SettingsGroup(tr("Permissions")) {

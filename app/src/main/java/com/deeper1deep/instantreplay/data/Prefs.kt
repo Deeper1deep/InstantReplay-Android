@@ -88,12 +88,31 @@ class Prefs(context: Context) {
         get() = sp.getString("language", "en")?.takeIf { it == "en" || it == "ar" } ?: "en"
         set(v) = sp.edit().putString("language", v).apply()
 
+    /** Keep recording this many seconds after a quick save and include them in the clip (0 = off). */
+    var postRollSeconds: Int
+        get() = sp.getInt("post_roll", 0).takeIf { it in POST_ROLL_CHOICES } ?: 0
+        set(v) = sp.edit().putInt("post_roll", v).apply()
+
+    var shakeToSave: Boolean
+        get() = sp.getBoolean("shake_save", false)
+        set(v) = sp.edit().putBoolean("shake_save", v).apply()
+
+    /** 0 = low, 1 = medium, 2 = high sensitivity. */
+    var shakeLevel: Int
+        get() = sp.getInt("shake_level", 1).coerceIn(0, 2)
+        set(v) = sp.edit().putInt("shake_level", v).apply()
+
+    var tagWithApp: Boolean
+        get() = sp.getBoolean("tag_app", false)
+        set(v) = sp.edit().putBoolean("tag_app", v).apply()
+
     /** Plain-text snapshot of the settings, included in exported diagnostic logs. */
     fun summary(): String = "buffer=${bufferMinutes}min quality=${quality} fps=$fps compression=${compression} audio=$audioEnabled maxBufferMb=$maxBufferMb " +
-        "overlay=$overlayEnabled singleApp=$singleAppCapture cropStatusBar=$cropStatusBar lightMode=$lightMode gallery=$copyToGallery lang=$language"
+        "overlay=$overlayEnabled singleApp=$singleAppCapture cropStatusBar=$cropStatusBar lightMode=$lightMode gallery=$copyToGallery lang=$language postRoll=$postRollSeconds shake=$shakeToSave/$shakeLevel tagApp=$tagWithApp"
 
     companion object {
         val BUFFER_CHOICES = listOf(1, 3, 5, 10, 15)
+        val POST_ROLL_CHOICES = listOf(0, 5, 10, 20)
         val FPS_CHOICES = listOf(24, 30, 60)
     }
 }

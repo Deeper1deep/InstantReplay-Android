@@ -91,6 +91,7 @@ class RecorderService : Service() {
                 startService(Intent(this, OverlayService::class.java))
             }
             ticker.post(tick)
+            startShakeDetection()
         } catch (t: Throwable) {
             AppLog.e("Recorder", "start failed", t)
             fail(tr("Could not start recording: %s", t.message))
@@ -115,31 +116,44 @@ class RecorderService : Service() {
         if (engine == null) {
             notifyEvent(tr("Not recording"), tr("Start recording first")); return
         }
-        RecorderState.update { it.copy(saving = true) }
+        val post = prefs.postRollSeconds
+        RecorderState.update { it.copy(saving = true, message = if (post > 0) tr("Capturing %s more seconds…", post) else it.message) }
+        val pressMs = System.currentTimeMillis()
         saver.execute {
-            val segs = store.completed()
-            val plan = ReplayPlanner.plan(segs, seconds)
+            val plan = ReplayPlanner.plan(store.completed(), seconds)
             if (plan == null) {
                 RecorderState.update { it.copy(saving = false, message = tr("Nothing buffered yet - wait a few seconds")) }
                 notifyEvent(tr("Nothing to save"), tr("Wait a few seconds after starting"))
                 return@execute
             }
-            store.lock(plan.segments)
+            store.lock(plan.segments)   // keeps the start of the clip safe while we wait for the extra seconds
             try {
-                var out = ReplaySaver.save(plan, java.io.File(library.dir, ReplaySaver.fileName()))
-                if (out != null) {
-                    val g = plan.segments.last()
-                    out = RangeExporter.cropIfNeeded(this, out, portrait = if (g.width > 0) g.height >= g.width else null)
-                }
-                if (out != null) {
-                    val note = if (plan.cutByGeometry) tr(" (only the part since the orientation change)") else ""
-                    if (prefs.copyToGallery) AppLog.i("Recorder", "gallery copy: ${com.deeper1deep.instantreplay.util.GalleryExporter.export(this, out)}")
-                    AppLog.i("Recorder", "saved ${out.name} (${out.length() / 1024} KB, ${plan.segments.size} segments)$note")
-                    RecorderState.update { it.copy(saving = false, message = tr("Replay saved: %s%s", out.name, note)) }
-                    notifyEvent(tr("Replay saved"), out.name)
+                if (post > 0) {
+                    val target = pressMs + post * 1000L
+                    val deadline = System.currentTimeMillis() + post * 1000L + 12_000L
+                    while (engine != null && System.currentTimeMillis() < deadline &&
+                        (store.completed().maxOfOrNull { it.endMs } ?: 0L) < target) Thread.sleep(300)
+                    val file = java.io.File(library.dir, ReplaySaver.fileName())
+                    when (val r = RangeExporter.export(this, store, pressMs - seconds * 1000L, target, file, applyCrop = true)) {
+                        is ExportResultUi.Ok -> onSaved(r.file, r.startMs, r.endMs, if (r.cutByGeometry) tr(" (only the part since the orientation change)") else "", "+${post}s")
+                        is ExportResultUi.Failed -> {
+                            RecorderState.update { it.copy(saving = false, message = tr("Save failed")) }
+                            notifyEvent(tr("Save failed"), tr(r.reason))
+                        }
+                    }
                 } else {
-                    RecorderState.update { it.copy(saving = false, message = tr("Save failed")) }
-                    notifyEvent(tr("Save failed"), tr("No data could be written"))
+                    var out = ReplaySaver.save(plan, java.io.File(library.dir, ReplaySaver.fileName()))
+                    if (out != null) {
+                        val g = plan.segments.last()
+                        out = RangeExporter.cropIfNeeded(this, out, portrait = if (g.width > 0) g.height >= g.width else null)
+                    }
+                    if (out != null) {
+                        val note = if (plan.cutByGeometry) tr(" (only the part since the orientation change)") else ""
+                        onSaved(out, plan.segments.first().startMs + plan.trimStartMs, plan.segments.last().endMs, note, "${plan.segments.size} segments")
+                    } else {
+                        RecorderState.update { it.copy(saving = false, message = tr("Save failed")) }
+                        notifyEvent(tr("Save failed"), tr("No data could be written"))
+                    }
                 }
             } catch (t: Throwable) {
                 AppLog.e("Recorder", "save failed", t)
@@ -149,6 +163,47 @@ class RecorderService : Service() {
                 store.unlock(plan.segments)
             }
         }
+    }
+
+    private fun onSaved(out: java.io.File, startMs: Long, endMs: Long, note: String, info: String) {
+        if (prefs.copyToGallery) AppLog.i("Recorder", "gallery copy: ${com.deeper1deep.instantreplay.util.GalleryExporter.export(this, out)}")
+        if (prefs.tagWithApp) AppTagger.tag(this, out, startMs, endMs)
+        AppLog.i("Recorder", "saved ${out.name} (${out.length() / 1024} KB, $info)$note")
+        RecorderState.update { it.copy(saving = false, message = tr("Replay saved: %s%s", out.name, note)) }
+        notifyEvent(tr("Replay saved"), out.name)
+    }
+
+    // ---- shake to save ----
+    private var sensors: android.hardware.SensorManager? = null
+    private var shakeListener: android.hardware.SensorEventListener? = null
+
+    private fun startShakeDetection() {
+        if (!prefs.shakeToSave || shakeListener != null) return
+        val sm = getSystemService(android.hardware.SensorManager::class.java) ?: return
+        val acc = sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) ?: return
+        val logic = ShakeLogic(ShakeLogic.thresholdFor(prefs.shakeLevel))
+        val l = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(e: android.hardware.SensorEvent) {
+                if (logic.onSample(e.timestamp / 1_000_000L, e.values[0], e.values[1], e.values[2])) {
+                    AppLog.i("Recorder", "shake detected")
+                    buzz()
+                    if (!RecorderState.state.value.saving) saveReplay(30)
+                }
+            }
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
+        }
+        sm.registerListener(l, acc, android.hardware.SensorManager.SENSOR_DELAY_GAME, ticker)
+        sensors = sm; shakeListener = l
+    }
+
+    private fun stopShakeDetection() {
+        shakeListener?.let { sensors?.unregisterListener(it) }
+        shakeListener = null; sensors = null
+    }
+
+    private fun buzz() = runCatching {
+        val v = getSystemService(android.os.VibratorManager::class.java).defaultVibrator
+        v.vibrate(android.os.VibrationEffect.createOneShot(60, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
     }
 
     private fun singleAppMode() = Build.VERSION.SDK_INT >= 34 && prefs.singleAppCapture
@@ -163,6 +218,7 @@ class RecorderService : Service() {
     private fun stopAll() {
         AppLog.i("Recorder", "stop")
         ticker.removeCallbacks(tick)
+        stopShakeDetection()
         engine?.stop()
         engine = null
         store.clearAll()
@@ -179,6 +235,7 @@ class RecorderService : Service() {
 
     override fun onDestroy() {
         ticker.removeCallbacks(tick)
+        stopShakeDetection()
         engine?.stop()
         engine = null
         saver.shutdown()
