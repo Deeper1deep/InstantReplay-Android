@@ -95,9 +95,9 @@ class SegmentStore(val dir: File) {
     fun completed(): List<Segment> =
         (dir.listFiles() ?: emptyArray()).mapNotNull { parse(it) }.sortedBy { it.startMs }
 
-    fun lock(segments: List<Segment>) = synchronized(inUse) { segments.forEach { inUse.add(it.file.name) } }
+    fun lock(segments: List<Segment>) = synchronized(inUse) { segments.forEach { inUse[it.file.name] = (inUse[it.file.name] ?: 0) + 1 } }
 
-    fun unlock(segments: List<Segment>) = synchronized(inUse) { segments.forEach { inUse.remove(it.file.name) } }
+    fun unlock(segments: List<Segment>) = synchronized(inUse) { segments.forEach { val n = (inUse[it.file.name] ?: 0) - 1; if (n <= 0) inUse.remove(it.file.name) else inUse[it.file.name] = n } }
 
     /** Deletes segments older than [retainMs] (relative to [nowMs]) and trims to [maxBytes]. */
     fun prune(nowMs: Long, retainMs: Long, maxBytes: Long) = synchronized(inUse) {
@@ -122,7 +122,8 @@ class SegmentStore(val dir: File) {
 
     companion object {
         /** Process-wide: the UI (timeline) and the recorder service both lock segments they read. */
-        private val inUse = HashSet<String>()
+        /** Reference-counted: overlapping saves may hold the same segment; it is released only when the last holder is done. */
+        private val inUse = HashMap<String, Int>()
         private val NAME = Regex("""seg_(\d+)_(\d+)(?:_(\d+)x(\d+))?\.mp4""")
 
         fun parse(file: File): Segment? {

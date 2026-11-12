@@ -162,6 +162,7 @@ class OverlayService : Service() {
             lp.width = dp(104); lp.height = dp(48); lp.setMargins(dp(3), dp(3), dp(3), dp(3))
             grid.addView(b, lp)
         }
+        cell(styled("15 s", "#1D2132", "#EEF0FA", false) { RecorderService.save(this, 15, postSeconds = 5) })
         cell(styled("30 s", "#2BE4A0", "#04130D", true) { RecorderService.save(this, 30) })
         cell(styled("1 min", "#1D2132", "#EEF0FA", false) { RecorderService.save(this, 60) })
         cell(styled("2 min", "#1D2132", "#EEF0FA", false) { RecorderService.save(this, 120) })

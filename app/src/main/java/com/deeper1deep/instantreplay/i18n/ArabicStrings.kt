@@ -286,6 +286,7 @@ object ArabicStrings {
         "That part of the buffer has already expired." to "هذا الجزء من المخزن انتهى بالفعل.",
         "No data could be written." to "تعذّرت كتابة أي بيانات.",
         "The buffer changed while saving. Try again." to "تغيّر المخزن أثناء الحفظ. حاول مرة أخرى.",
+        "15 s" to "15 ث",
         " (only the part since the orientation change)" to " (الجزء الذي بعد تغيّر الاتجاه فقط)",
     )
 }

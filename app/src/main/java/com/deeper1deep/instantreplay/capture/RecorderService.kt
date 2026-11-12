@@ -54,7 +54,7 @@ class RecorderService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> startRecording(intent)
-            ACTION_SAVE -> saveReplay(intent.getIntExtra(EXTRA_SECONDS, 30))
+            ACTION_SAVE -> saveReplay(intent.getIntExtra(EXTRA_SECONDS, 30), intent.getIntExtra(EXTRA_POST, -1))
             ACTION_STOP -> stopAll()
             else -> if (engine == null) stopSelf()
         }
@@ -112,21 +112,26 @@ class RecorderService : Service() {
         nm.notify(NOTIF_ID, buildNotification(tr("Buffering last %s", formatSecs(capped))))
     }
 
-    private fun saveReplay(seconds: Int) {
+    private val pendingSaves = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** [postOverride] ≥ 0 forces that many seconds after the press (the 15 s option uses 5); -1 = use the Settings value. */
+    private fun saveReplay(seconds: Int, postOverride: Int = -1) {
         if (engine == null) {
             notifyEvent(tr("Not recording"), tr("Start recording first")); return
         }
-        val post = prefs.postRollSeconds
+        val post = if (postOverride >= 0) postOverride else prefs.postRollSeconds
+        val pressMs = System.currentTimeMillis()        // the real moment of the tap, before anything is queued
+        // Plan and lock NOW, so a save queued behind another one still keeps the footage from its own press.
+        val plan = ReplayPlanner.plan(store.completed(), seconds)
+        if (plan == null) {
+            RecorderState.update { it.copy(message = tr("Nothing buffered yet - wait a few seconds")) }
+            notifyEvent(tr("Nothing to save"), tr("Wait a few seconds after starting"))
+            return
+        }
+        store.lock(plan.segments)
+        pendingSaves.incrementAndGet()
         RecorderState.update { it.copy(saving = true, message = if (post > 0) tr("Capturing %s more seconds…", post) else it.message) }
-        val pressMs = System.currentTimeMillis()
         saver.execute {
-            val plan = ReplayPlanner.plan(store.completed(), seconds)
-            if (plan == null) {
-                RecorderState.update { it.copy(saving = false, message = tr("Nothing buffered yet - wait a few seconds")) }
-                notifyEvent(tr("Nothing to save"), tr("Wait a few seconds after starting"))
-                return@execute
-            }
-            store.lock(plan.segments)   // keeps the start of the clip safe while we wait for the extra seconds
             try {
                 if (post > 0) {
                     val target = pressMs + post * 1000L
@@ -161,6 +166,7 @@ class RecorderService : Service() {
                 notifyEvent(tr("Save failed"), t.message ?: tr("Unknown error"))
             } finally {
                 store.unlock(plan.segments)
+                if (pendingSaves.decrementAndGet() == 0) RecorderState.update { it.copy(saving = false) }
             }
         }
     }
@@ -290,14 +296,16 @@ class RecorderService : Service() {
         const val EXTRA_RESULT_CODE = "code"
         const val EXTRA_RESULT_DATA = "data"
         const val EXTRA_SECONDS = "seconds"
+        const val EXTRA_POST = "post"
         private const val CH_REC = "rec"
         private const val CH_EVENTS = "events"
         private const val NOTIF_ID = 1001
 
         fun formatSecs(s: Int): String = if (s < 60) "${s}s" else "${s / 60}m ${s % 60}s"
 
-        fun save(context: Context, seconds: Int) = context.startService(
-            Intent(context, RecorderService::class.java).setAction(ACTION_SAVE).putExtra(EXTRA_SECONDS, seconds))
+        /** [postSeconds] ≥ 0 overrides the Settings post-roll for this save (15 s option: 15 before + 5 after). */
+        fun save(context: Context, seconds: Int, postSeconds: Int = -1) = context.startService(
+            Intent(context, RecorderService::class.java).setAction(ACTION_SAVE).putExtra(EXTRA_SECONDS, seconds).putExtra(EXTRA_POST, postSeconds))
 
         fun stop(context: Context) = context.startService(
             Intent(context, RecorderService::class.java).setAction(ACTION_STOP))
