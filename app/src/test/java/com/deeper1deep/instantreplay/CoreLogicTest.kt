@@ -58,6 +58,7 @@ class CoreLogicTest {
         assertTrue(0L in left)            // locked, kept
         assertFalse(5_000L in left)       // expired, deleted
         assertTrue(100_000L in left)      // recent, kept
+        store.unlock(listOf(locked))      // locks are process-wide and counted: release so other tests start clean
     }
 
     @Test fun store_enforcesMaxBytes() {
