@@ -140,7 +140,7 @@ private fun App() {
                 when (r) {
                     Route.Home -> HomeScreen(
                         state = state, onStart = ::startRecording, onStop = { RecorderService.stop(ctx) },
-                        onSave = { s, p -> RecorderService.save(ctx, s, p) }, onNav = { route = it },
+                        onSave = { s, _ -> RecorderService.saveChoice(ctx, s) }, onNav = { route = it },
                         onPlay = { play(it, Route.Home) },
                         onRequestOverlay = { ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))) },
                         onRequestAudio = { audioPerm.launch(Manifest.permission.RECORD_AUDIO) },

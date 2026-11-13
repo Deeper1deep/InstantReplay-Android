@@ -193,7 +193,7 @@ class RecorderService : Service() {
                 if (logic.onSample(e.timestamp / 1_000_000L, e.values[0], e.values[1], e.values[2])) {
                     AppLog.i("Recorder", "shake detected")
                     buzz()
-                    if (!RecorderState.state.value.saving) saveReplay(30)
+                    if (!RecorderState.state.value.saving) { val s = prefs.saveSeconds; saveReplay(s, com.deeper1deep.instantreplay.data.SaveChoice.postFor(s)) }
                 }
             }
             override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
@@ -306,6 +306,16 @@ class RecorderService : Service() {
         /** [postSeconds] ≥ 0 overrides the Settings post-roll for this save (15 s option: 15 before + 5 after). */
         fun save(context: Context, seconds: Int, postSeconds: Int = -1) = context.startService(
             Intent(context, RecorderService::class.java).setAction(ACTION_SAVE).putExtra(EXTRA_SECONDS, seconds).putExtra(EXTRA_POST, postSeconds))
+
+        /** Selects [seconds] as the save duration (persisted) and saves it. */
+        fun saveChoice(context: Context, seconds: Int) {
+            val s = com.deeper1deep.instantreplay.data.SaveChoice.normalize(seconds)
+            Prefs(context).saveSeconds = s
+            save(context, s, com.deeper1deep.instantreplay.data.SaveChoice.postFor(s))
+        }
+
+        /** Saves the currently selected duration (tile, main button). */
+        fun saveSelected(context: Context) = saveChoice(context, Prefs(context).saveSeconds)
 
         fun stop(context: Context) = context.startService(
             Intent(context, RecorderService::class.java).setAction(ACTION_STOP))

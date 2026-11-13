@@ -14,7 +14,7 @@ class SaveTileService : TileService() {
     override fun onStartListening() = refresh()
 
     override fun onClick() {
-        if (RecorderState.state.value.recording) RecorderService.save(this, 30)
+        if (RecorderState.state.value.recording) RecorderService.saveSelected(this)
         refresh()
     }
 

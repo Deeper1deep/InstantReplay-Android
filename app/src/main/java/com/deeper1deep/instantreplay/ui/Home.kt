@@ -151,8 +151,8 @@ fun HomeScreen(
                     IRButton(tr("Start recording"), onStart, Modifier.fillMaxWidth().height(52.dp), BtnKind.Primary, icon = Icons.Rounded.FiberManualRecord, shape = Shapes.HeroButton)
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        IRButton(if (state.saving) tr("Saving…") else tr("Save replay"), { onSave(30, -1) }, Modifier.weight(1f).height(52.dp), BtnKind.Live, enabled = !state.saving, icon = Icons.Rounded.SaveAlt, shape = Shapes.HeroButton)
-                        IRButton(tr("15 s"), { onSave(15, 5) }, Modifier.weight(0.5f).height(52.dp), BtnKind.Secondary, enabled = !state.saving, shape = Shapes.HeroButton)
+                        IRButton(if (state.saving) tr("Saving…") else tr("Save replay"), { onSave(prefs.saveSeconds, -1) }, Modifier.weight(1f).height(52.dp), BtnKind.Live, enabled = !state.saving, icon = Icons.Rounded.SaveAlt, shape = Shapes.HeroButton)
+                        IRButton(tr("15 s"), { onSave(15, -1) }, Modifier.weight(0.5f).height(52.dp), BtnKind.Secondary, enabled = !state.saving, shape = Shapes.HeroButton)
                         IRButton("", onStop, Modifier.size(52.dp), BtnKind.Secondary, icon = Icons.Rounded.Stop, shape = Shapes.HeroButton, iconOnly = true, description = tr("Stop recording"))
                     }
                 }

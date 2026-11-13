@@ -93,6 +93,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("post_roll", 0).takeIf { it in POST_ROLL_CHOICES } ?: 0
         set(v) = sp.edit().putInt("post_roll", v).apply()
 
+    /** The selected save duration (single source of truth for the overlay highlight and every save action). */
+    var saveSeconds: Int
+        get() = SaveChoice.normalize(sp.getInt("save_seconds", SaveChoice.DEFAULT))
+        set(v) = sp.edit().putInt("save_seconds", SaveChoice.normalize(v)).apply()
+
     var shakeToSave: Boolean
         get() = sp.getBoolean("shake_save", false)
         set(v) = sp.edit().putBoolean("shake_save", v).apply()
@@ -108,7 +113,7 @@ class Prefs(context: Context) {
 
     /** Plain-text snapshot of the settings, included in exported diagnostic logs. */
     fun summary(): String = "buffer=${bufferMinutes}min quality=${quality} fps=$fps compression=${compression} audio=$audioEnabled maxBufferMb=$maxBufferMb " +
-        "overlay=$overlayEnabled singleApp=$singleAppCapture cropStatusBar=$cropStatusBar lightMode=$lightMode gallery=$copyToGallery lang=$language postRoll=$postRollSeconds shake=$shakeToSave/$shakeLevel tagApp=$tagWithApp"
+        "overlay=$overlayEnabled singleApp=$singleAppCapture cropStatusBar=$cropStatusBar lightMode=$lightMode gallery=$copyToGallery lang=$language postRoll=$postRollSeconds shake=$shakeToSave/$shakeLevel tagApp=$tagWithApp saveSeconds=$saveSeconds"
 
     companion object {
         val BUFFER_CHOICES = listOf(1, 3, 5, 10, 15)

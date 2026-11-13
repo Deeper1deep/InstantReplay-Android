@@ -24,6 +24,7 @@ import android.graphics.PorterDuff
 import com.deeper1deep.instantreplay.MainActivity
 import com.deeper1deep.instantreplay.capture.RecorderService
 import com.deeper1deep.instantreplay.data.Prefs
+import com.deeper1deep.instantreplay.data.SaveChoice
 import com.deeper1deep.instantreplay.data.RecorderState
 import kotlin.math.abs
 
@@ -162,11 +163,20 @@ class OverlayService : Service() {
             lp.width = dp(104); lp.height = dp(48); lp.setMargins(dp(3), dp(3), dp(3), dp(3))
             grid.addView(b, lp)
         }
-        cell(styled("15 s", "#1D2132", "#EEF0FA", false) { RecorderService.save(this, 15, postSeconds = 5) })
-        cell(styled("30 s", "#2BE4A0", "#04130D", true) { RecorderService.save(this, 30) })
-        cell(styled("1 min", "#1D2132", "#EEF0FA", false) { RecorderService.save(this, 60) })
-        cell(styled("2 min", "#1D2132", "#EEF0FA", false) { RecorderService.save(this, 120) })
-        cell(styled("5 min", "#1D2132", "#EEF0FA", false) { RecorderService.save(this, 300) })
+        // One selection value (Prefs.saveSeconds) drives every duration button; exactly one is green.
+        val durationButtons = LinkedHashMap<Int, Button>()
+        fun paint(b: Button, selected: Boolean) {
+            b.setTextColor(Color.parseColor(if (selected) "#04130D" else "#EEF0FA"))
+            b.setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            b.background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.parseColor(if (selected) "#2BE4A0" else "#1D2132")) }
+        }
+        fun refreshDurations() { val sel = prefs.saveSeconds; durationButtons.forEach { (s, b) -> paint(b, SaveChoice.isSelected(s, sel)) } }
+        SaveChoice.CHOICES.forEach { sec ->
+            val b = styled(SaveChoice.label(sec), "#1D2132", "#EEF0FA", false) { prefs.saveSeconds = sec; refreshDurations(); RecorderService.saveChoice(this, sec) }
+            durationButtons[sec] = b
+            cell(b)
+        }
+        refreshDurations()
         p.addView(grid)
         p.addView(styled(tr("Replay Timeline"), "#1D2132", "#8F9BFF", true) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_TIMELINE))
