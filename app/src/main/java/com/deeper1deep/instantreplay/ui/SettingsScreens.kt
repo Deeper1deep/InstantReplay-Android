@@ -116,6 +116,8 @@ fun SettingsScreen(onOpenStorage: () -> Unit, onOpenAbout: () -> Unit, onRequest
     var single by remember { mutableStateOf(p.singleAppCapture) }
     var crop by remember { mutableStateOf(p.cropStatusBar) }
     var gallery by remember { mutableStateOf(p.copyToGallery) }
+    var autoCrop by remember { mutableStateOf(p.autoCropBorders) }
+    var keepOrig by remember { mutableStateOf(p.cropKeepOriginal) }
     var postRoll by remember { mutableStateOf(p.postRollSeconds) }
     var shake by remember { mutableStateOf(p.shakeToSave) }
     var shakeLevel by remember { mutableStateOf(p.shakeLevel) }
@@ -173,6 +175,15 @@ fun SettingsScreen(onOpenStorage: () -> Unit, onOpenAbout: () -> Unit, onRequest
                 ToggleRow(tr("Crop status bar (full screen only)"), tr("Removes the top bar from clips when recording the whole screen"), crop) { crop = it; p.cropStatusBar = it }
                 Divider()
                 LabeledSlider(tr("Opacity"), tr("How visible the button is"), "${(alpha * 100).toInt()}%", alpha, 0.3f..1f) { alpha = it; p.overlayAlpha = it }
+            }
+
+            SettingsGroup(tr("Auto Crop Black Borders")) {
+                ToggleRow(tr("Auto Crop Black Borders"), tr("Detects and trims the black areas around the video automatically"), autoCrop) { autoCrop = it; p.autoCropBorders = it }
+                if (autoCrop) {
+                    Divider()
+                    ToggleRow(tr("Keep the original video"), tr("The cropped version is saved as a new clip. Turn off to replace the original once the result is checked."), keepOrig) { keepOrig = it; p.cropKeepOriginal = it }
+                    Text(tr("Quick saves are checked automatically. Open a clip and tap “Crop black borders” to preview the result first."), color = IR.TextDim, style = Type.Caption, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+                }
             }
 
             SettingsGroup(tr("Smart save")) {

@@ -98,6 +98,16 @@ class Prefs(context: Context) {
         get() = SaveChoice.normalize(sp.getInt("save_seconds", SaveChoice.DEFAULT))
         set(v) = sp.edit().putInt("save_seconds", SaveChoice.normalize(v)).apply()
 
+    /** Optional: detect and trim black borders around the picture of saved clips (default OFF = behaviour unchanged). */
+    var autoCropBorders: Boolean
+        get() = sp.getBoolean("auto_crop_borders", false)
+        set(v) = sp.edit().putBoolean("auto_crop_borders", v).apply()
+
+    /** When cropping automatically, keep the original and save the cropped version as a new clip (default). */
+    var cropKeepOriginal: Boolean
+        get() = sp.getBoolean("crop_keep_original", true)
+        set(v) = sp.edit().putBoolean("crop_keep_original", v).apply()
+
     var shakeToSave: Boolean
         get() = sp.getBoolean("shake_save", false)
         set(v) = sp.edit().putBoolean("shake_save", v).apply()
@@ -113,7 +123,7 @@ class Prefs(context: Context) {
 
     /** Plain-text snapshot of the settings, included in exported diagnostic logs. */
     fun summary(): String = "buffer=${bufferMinutes}min quality=${quality} fps=$fps compression=${compression} audio=$audioEnabled maxBufferMb=$maxBufferMb " +
-        "overlay=$overlayEnabled singleApp=$singleAppCapture cropStatusBar=$cropStatusBar lightMode=$lightMode gallery=$copyToGallery lang=$language postRoll=$postRollSeconds shake=$shakeToSave/$shakeLevel tagApp=$tagWithApp saveSeconds=$saveSeconds"
+        "overlay=$overlayEnabled singleApp=$singleAppCapture cropStatusBar=$cropStatusBar lightMode=$lightMode gallery=$copyToGallery lang=$language postRoll=$postRollSeconds shake=$shakeToSave/$shakeLevel tagApp=$tagWithApp saveSeconds=$saveSeconds autoCrop=$autoCropBorders/keep=$cropKeepOriginal"
 
     companion object {
         val BUFFER_CHOICES = listOf(1, 3, 5, 10, 15)

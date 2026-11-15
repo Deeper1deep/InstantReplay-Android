@@ -171,12 +171,29 @@ class RecorderService : Service() {
         }
     }
 
+    private val cropper = java.util.concurrent.Executors.newSingleThreadExecutor()
+
     private fun onSaved(out: java.io.File, startMs: Long, endMs: Long, note: String, info: String) {
-        if (prefs.copyToGallery) AppLog.i("Recorder", "gallery copy: ${com.deeper1deep.instantreplay.util.GalleryExporter.export(this, out)}")
-        if (prefs.tagWithApp) AppTagger.tag(this, out, startMs, endMs)
         AppLog.i("Recorder", "saved ${out.name} (${out.length() / 1024} KB, $info)$note")
         RecorderState.update { it.copy(saving = false, message = tr("Replay saved: %s%s", out.name, note)) }
         notifyEvent(tr("Replay saved"), out.name)
+        val autoCrop = prefs.autoCropBorders
+        val keep = prefs.cropKeepOriginal
+        val gallery = prefs.copyToGallery
+        val tagApp = prefs.tagWithApp
+        // Cropping (when enabled) runs on its own thread, after the save, so it can never delay or disturb saving/recording.
+        cropper.execute {
+            var final = out
+            if (autoCrop) {
+                when (val r = BorderCropper.process(this, out, keep)) {
+                    is BorderCropper.Outcome.Cropped -> { final = r.file; AppLog.i("Recorder", "cropped borders: ${(r.removedFraction * 100).toInt()}% removed, replaced=${r.replacedOriginal}, file=${r.file.name}") }
+                    is BorderCropper.Outcome.Unchanged -> AppLog.i("Recorder", "no border crop: ${r.reason}")
+                    is BorderCropper.Outcome.Failed -> AppLog.w("Recorder", "border crop failed: ${r.reason}")
+                }
+            }
+            if (gallery) AppLog.i("Recorder", "gallery copy: ${com.deeper1deep.instantreplay.util.GalleryExporter.export(this, final)}")
+            if (tagApp) { AppTagger.tag(this, out, startMs, endMs); if (final != out) AppTagger.tag(this, final, startMs, endMs) }
+        }
     }
 
     // ---- shake to save ----
@@ -225,6 +242,7 @@ class RecorderService : Service() {
         AppLog.i("Recorder", "stop")
         ticker.removeCallbacks(tick)
         stopShakeDetection()
+        cropper.shutdown()   // lets a running crop finish, accepts nothing new
         engine?.stop()
         engine = null
         store.clearAll()

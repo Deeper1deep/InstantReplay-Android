@@ -39,6 +39,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.deeper1deep.instantreplay.i18n.tr
+import com.deeper1deep.instantreplay.capture.BorderCropper
+import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,6 +91,8 @@ fun PlayerScreen(item: ReplayItem, onBack: () -> Unit, onEdit: (ReplayItem) -> U
     var muted by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var cropFlow by remember { mutableStateOf<CropFlow>(CropFlow.Idle) }
+    val cropEnabled = remember { com.deeper1deep.instantreplay.data.Prefs(ctx).autoCropBorders }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -192,9 +196,89 @@ fun PlayerScreen(item: ReplayItem, onBack: () -> Unit, onEdit: (ReplayItem) -> U
                         }, Modifier.weight(1f).height(48.dp), BtnKind.Secondary)
                         IRButton(tr("Delete"), { confirmDelete = true; player.pause() }, Modifier.weight(1f).height(48.dp), BtnKind.Danger)
                     }
+                    if (cropEnabled) IRButton(tr("Crop black borders"), {
+                        player.pause(); cropFlow = CropFlow.Analyzing
+                        scope.launch {
+                            val det = withContext(Dispatchers.IO) { BorderCropper.detect(item.file) }
+                            cropFlow = when (det) {
+                                is BorderCropper.Detect.None -> CropFlow.Message(tr("No black borders were found, so the video is unchanged.") )
+                                is BorderCropper.Detect.Found -> {
+                                    val pv = withContext(Dispatchers.IO) { BorderCropper.previewFrames(item.file, det.d) }
+                                    if (pv == null) CropFlow.Message(tr("Could not prepare the preview.")) else CropFlow.Preview(det.d, pv.first, pv.second)
+                                }
+                            }
+                        }
+                    }, Modifier.fillMaxWidth().padding(top = 8.dp).height(48.dp), BtnKind.Secondary)
                 }
             }
         }
+    }
+
+    fun runCrop(d: BorderCropper.Detection, keep: Boolean) {
+        cropFlow = CropFlow.Working
+        scope.launch {
+            val o = withContext(Dispatchers.IO) { BorderCropper.apply(ctx, item.file, d, keep) }
+            cropFlow = when (o) {
+                is BorderCropper.Outcome.Failed -> CropFlow.Message(tr(o.reason))
+                is BorderCropper.Outcome.Unchanged -> CropFlow.Message(tr(o.reason))
+                is BorderCropper.Outcome.Cropped -> {
+                    if (o.replacedOriginal) { player.release(); onBack(); CropFlow.Idle }
+                    else CropFlow.Message(tr("Saved a cropped copy: %s", o.file.name))
+                }
+            }
+        }
+    }
+    when (val st = cropFlow) {
+        CropFlow.Idle -> {}
+        CropFlow.Analyzing, CropFlow.Working -> AlertDialog(
+            containerColor = IR.SurfaceHi, onDismissRequest = {},
+            title = { Text(if (st == CropFlow.Analyzing) tr("Looking for black borders…") else tr("Cropping…")) },
+            text = { androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth(), color = IR.Primary, trackColor = IR.Surface) },
+            confirmButton = {},
+        )
+        is CropFlow.Message -> AlertDialog(
+            containerColor = IR.SurfaceHi, onDismissRequest = { cropFlow = CropFlow.Idle },
+            title = { Text(tr("Crop black borders")) }, text = { Text(st.text) },
+            confirmButton = { TextButton({ cropFlow = CropFlow.Idle }) { Text(tr("OK")) } },
+        )
+        is CropFlow.Preview -> {
+            val rc = st.d.rect
+            AlertDialog(
+                containerColor = IR.SurfaceHi, onDismissRequest = { cropFlow = CropFlow.Idle },
+                title = { Text(tr("Preview · %s", tr("Crop black borders"))) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(tr("Before"), style = Type.Caption, color = IR.TextDim)
+                                androidx.compose.foundation.Image(st.before.asImageBitmap(), null, Modifier.fillMaxWidth().height(150.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(tr("After"), style = Type.Caption, color = IR.TextDim)
+                                androidx.compose.foundation.Image(st.after.asImageBitmap(), null, Modifier.fillMaxWidth().height(150.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                            }
+                        }
+                        Text(tr("Removes %s of the picture: left %s px, right %s px, top %s px, bottom %s px.",
+                            "${(st.d.removedFraction * 100).toInt()}%", rc.left, st.d.videoWidth - rc.right, rc.top, st.d.videoHeight - rc.bottom), style = Type.Body)
+                        Text(tr("%s × %s  →  %s × %s", st.d.videoWidth, st.d.videoHeight, rc.width, rc.height), style = Type.Caption, color = IR.TextDim)
+                    }
+                },
+                confirmButton = { TextButton({ runCrop(st.d, true) }) { Text(tr("Save as new")) } },
+                dismissButton = {
+                    Row {
+                        TextButton({ cropFlow = CropFlow.Idle }) { Text(tr("Cancel")) }
+                        TextButton({ cropFlow = CropFlow.ConfirmReplace(st.d) }) { Text(tr("Replace original…"), color = IR.Danger) }
+                    }
+                },
+            )
+        }
+        is CropFlow.ConfirmReplace -> AlertDialog(
+            containerColor = IR.SurfaceHi, onDismissRequest = { cropFlow = CropFlow.Idle },
+            title = { Text(tr("Replace the original?")) },
+            text = { Text(tr("The cropped video replaces the original only after it has been created and checked. This can’t be undone.")) },
+            confirmButton = { TextButton({ runCrop(st.d, false) }) { Text(tr("Replace"), color = IR.Danger) } },
+            dismissButton = { TextButton({ cropFlow = CropFlow.Idle }) { Text(tr("Cancel")) } },
+        )
     }
 
     if (confirmDelete) AlertDialog(
@@ -210,4 +294,13 @@ private fun RoundIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
     IconButton(onClick, Modifier.size(48.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(Color(0x1FFFFFFF))) {
         Icon(icon, label, tint = Color.White)
     }
+}
+
+private sealed interface CropFlow {
+    data object Idle : CropFlow
+    data object Analyzing : CropFlow
+    data object Working : CropFlow
+    data class Message(val text: String) : CropFlow
+    data class Preview(val d: BorderCropper.Detection, val before: android.graphics.Bitmap, val after: android.graphics.Bitmap) : CropFlow
+    data class ConfirmReplace(val d: BorderCropper.Detection) : CropFlow
 }
