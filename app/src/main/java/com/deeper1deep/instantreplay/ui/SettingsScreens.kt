@@ -115,6 +115,7 @@ fun SettingsScreen(onOpenStorage: () -> Unit, onOpenAbout: () -> Unit, onRequest
     var light by remember { mutableStateOf(p.lightMode) }
     var single by remember { mutableStateOf(p.singleAppCapture) }
     var crop by remember { mutableStateOf(p.cropStatusBar) }
+    var autoCrop by remember { mutableStateOf(p.autoCropBlackBorders) }
     var gallery by remember { mutableStateOf(p.copyToGallery) }
     var postRoll by remember { mutableStateOf(p.postRollSeconds) }
     var shake by remember { mutableStateOf(p.shakeToSave) }
@@ -171,6 +172,8 @@ fun SettingsScreen(onOpenStorage: () -> Unit, onOpenAbout: () -> Unit, onRequest
                 ToggleRow(tr("Record a single app"), tr("Android 14+. Pick “A single app” in the system dialog and the button stays out of your clips"), single) { single = it; p.singleAppCapture = it }
                 Divider()
                 ToggleRow(tr("Crop status bar (full screen only)"), tr("Removes the top bar from clips when recording the whole screen"), crop) { crop = it; p.cropStatusBar = it }
+                Divider()
+                ToggleRow(tr("Auto-crop black borders"), tr("Detects and removes empty black edges from saved clips; original recording stays unchanged"), autoCrop) { autoCrop = it; p.autoCropBlackBorders = it }
                 Divider()
                 LabeledSlider(tr("Opacity"), tr("How visible the button is"), "${(alpha * 100).toInt()}%", alpha, 0.3f..1f) { alpha = it; p.overlayAlpha = it }
             }
