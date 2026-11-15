@@ -217,6 +217,8 @@ class RollingEngine(
             override fun onDisplayRemoved(displayId: Int) {}
             override fun onDisplayChanged(displayId: Int) { if (displayId == android.view.Display.DEFAULT_DISPLAY) scheduleAdapt() }
         }.also { dmgr.registerDisplayListener(it, reconfHandler) }
+        // Do not rely solely on OEM display callbacks; detect portrait↔landscape changes continuously.
+        reconfHandler?.postDelayed(rotationPoll, 500)
 
         audioWanted = withAudio && startAudio()
         val gen = videoGen
@@ -231,6 +233,29 @@ class RollingEngine(
     }
     private val adaptRunnable = Runnable {
         if (running.get()) runCatching { val (w, h) = currentSource(); reconfigure(w, h) }.onFailure { AppLog.w(tag, "reconfigure failed: ${it.message}") }
+    }
+
+    /**
+     * Fallback rotation watcher. Some Android/OEM builds do not reliably deliver a display-change
+     * callback for orientation changes while MediaProjection is active. Poll the real display
+     * geometry and rebuild the encoder as soon as its aspect/orientation changes.
+     */
+    private val rotationPoll = object : Runnable {
+        override fun run() {
+            if (!running.get()) return
+            try {
+                val (w, h) = currentSource()
+                val target = computeConfig(w, h)
+                if (target.width != config.width || target.height != config.height) {
+                    AppLog.i(tag, "rotation poll detected source ${w}x${h}; encoder ${config.width}x${config.height} -> ${target.width}x${target.height}")
+                    reconfigure(w, h)
+                }
+            } catch (t: Throwable) {
+                AppLog.w(tag, "rotation poll failed: ${t.message}")
+            } finally {
+                if (running.get()) reconfHandler?.postDelayed(this, 500)
+            }
+        }
     }
 
     /**
