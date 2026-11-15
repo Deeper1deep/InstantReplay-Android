@@ -78,11 +78,6 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("crop_status", true)
         set(v) = sp.edit().putBoolean("crop_status", v).apply()
 
-    /** Detect and remove black borders from saved replay content (never touches the live buffer). */
-    var autoCropBlackBorders: Boolean
-        get() = sp.getBoolean("auto_crop_black_borders", false)
-        set(v) = sp.edit().putBoolean("auto_crop_black_borders", v).apply()
-
     /** Low-end device mode: caps resolution/fps/bitrate. */
     var lightMode: Boolean
         get() = sp.getBoolean("light_mode", false)
@@ -118,7 +113,7 @@ class Prefs(context: Context) {
 
     /** Plain-text snapshot of the settings, included in exported diagnostic logs. */
     fun summary(): String = "buffer=${bufferMinutes}min quality=${quality} fps=$fps compression=${compression} audio=$audioEnabled maxBufferMb=$maxBufferMb " +
-        "overlay=$overlayEnabled singleApp=$singleAppCapture cropStatusBar=$cropStatusBar autoCropBlackBorders=$autoCropBlackBorders lightMode=$lightMode gallery=$copyToGallery lang=$language postRoll=$postRollSeconds shake=$shakeToSave/$shakeLevel tagApp=$tagWithApp saveSeconds=$saveSeconds"
+        "overlay=$overlayEnabled singleApp=$singleAppCapture cropStatusBar=$cropStatusBar lightMode=$lightMode gallery=$copyToGallery lang=$language postRoll=$postRollSeconds shake=$shakeToSave/$shakeLevel tagApp=$tagWithApp saveSeconds=$saveSeconds"
 
     companion object {
         val BUFFER_CHOICES = listOf(1, 3, 5, 10, 15)
