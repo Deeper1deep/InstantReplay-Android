@@ -48,12 +48,18 @@ object RangeExporter {
      */
     fun cropIfNeeded(context: Context, file: File, portrait: Boolean?): File {
         val prefs = Prefs(context)
+        var result = file
         val single = Build.VERSION.SDK_INT >= 34 && prefs.singleAppCapture
-        if (!prefs.cropStatusBar || single || portrait == false) return file
-        val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
-        val sb = if (id > 0) context.resources.getDimensionPixelSize(id) else 0
-        val real = DisplayGeometry.real(context)
-        val portraitHeight = maxOf(real.widthPixels, real.heightPixels)   // independent of the current rotation
-        return StatusBarCropper.crop(context, file, sb, portraitHeight) ?: file
+        if (prefs.cropStatusBar && !single && portrait != false) {
+            val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+            val sb = if (id > 0) context.resources.getDimensionPixelSize(id) else 0
+            val real = DisplayGeometry.real(context)
+            val portraitHeight = maxOf(real.widthPixels, real.heightPixels)
+            result = StatusBarCropper.crop(context, result, sb, portraitHeight) ?: result
+        }
+        if (prefs.autoCropBlackBorders) {
+            result = BlackBorderCropper.crop(context, result) ?: result
+        }
+        return result
     }
 }
