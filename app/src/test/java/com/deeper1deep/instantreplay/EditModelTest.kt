@@ -88,10 +88,10 @@ class EditModelTest {
         val p = CropRect(100, 200, 900, 1400)
         val n = CropMath.toNdc(p, W, H)
         // (left,right,bottom,top); convert back to pixels
-        assertEquals(p.left.toDouble(), (n[0] + 1) / 2 * W, 1e-3)
-        assertEquals(p.right.toDouble(), (n[1] + 1) / 2 * W, 1e-3)
-        assertEquals(p.bottom.toDouble(), (1 - n[2]) / 2 * H, 1e-3)
-        assertEquals(p.top.toDouble(), (1 - n[3]) / 2 * H, 1e-3)
+        assertEquals(p.left.toDouble(), ((n[0] + 1) / 2 * W).toDouble(), 1e-3)
+        assertEquals(p.right.toDouble(), ((n[1] + 1) / 2 * W).toDouble(), 1e-3)
+        assertEquals(p.bottom.toDouble(), ((1 - n[2]) / 2 * H).toDouble(), 1e-3)
+        assertEquals(p.top.toDouble(), ((1 - n[3]) / 2 * H).toDouble(), 1e-3)
         val full = CropMath.toNdc(CropRect(0, 0, W, H), W, H)
         assertArrayEquals(floatArrayOf(-1f, 1f, -1f, 1f), full, 1e-6f)
     }
@@ -113,7 +113,7 @@ class EditModelTest {
         listOf(1080 to 2340, 2340 to 1080).forEach { (w, h) ->
             val p = CropMath.toPixels(CropMath.fit(1f, w, h), w, h)
             assertTrue(abs(p.width - p.height) <= 2)
-            assertEquals(minOf(w, h), maxOf(p.width, p.height), 2)
+            assertTrue(abs(minOf(w, h) - maxOf(p.width, p.height)) <= 2)
         }
     }
 
