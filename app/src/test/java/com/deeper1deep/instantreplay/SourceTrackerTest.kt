@@ -27,7 +27,7 @@ class SourceTrackerTest {
     }
 
     @Test fun repeatedFlipsAlwaysEndOnTheLastOrientation() {
-        val t = SourceTracker(); var now = 0L
+        val t = SourceTracker(); var now = 0L; t.current(1080, 2340, 0)
         var last = 1080 to 2340
         repeat(7) { i ->
             val c = if (i % 2 == 0) 2340 to 1080 else 1080 to 2340
