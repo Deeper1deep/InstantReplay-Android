@@ -95,8 +95,7 @@ class RollingEngine(
     private var reconfHandler: android.os.Handler? = null
     private var displayListener: DisplayManager.DisplayListener? = null
     private var density = 0
-    @Volatile private var contentSize: Pair<Int, Int>? = null
-    @Volatile private var singleAppSuspected = false
+    private val sourceTracker = SourceTracker()
     private var segW = 0
     private var segH = 0
 
@@ -136,10 +135,9 @@ class RollingEngine(
         override fun onCapturedContentResize(width: Int, height: Int) {
             AppLog.i(tag, "captured content resized to ${width}x$height")
             reconfHandler?.post {
-                contentSize = width to height
                 val real = DisplayGeometry.real(context)
-                singleAppSuspected = !(width == real.widthPixels && height == real.heightPixels) &&
-                    !(width == real.heightPixels && height == real.widthPixels)
+                sourceTracker.onContent(width, height, android.os.SystemClock.elapsedRealtime())
+                AppLog.i(tag, "source: content ${width}x$height, display ${real.widthPixels}x${real.heightPixels}, encoder ${config.width}x${config.height}")
                 scheduleAdapt()
             }
         }
@@ -153,10 +151,8 @@ class RollingEngine(
 
     /** Size of what is really being captured right now (display in its current rotation, or the single app's window). */
     private fun currentSource(): Pair<Int, Int> {
-        val cs = contentSize
-        if (singleAppSuspected && cs != null) return cs
         val real = DisplayGeometry.real(context)
-        return real.widthPixels to real.heightPixels
+        return sourceTracker.current(real.widthPixels, real.heightPixels, android.os.SystemClock.elapsedRealtime())
     }
 
     private fun computeConfig(w: Int, h: Int) = EncoderConfig.compute(w, h, prefs.quality, prefs.fps, prefs.compression, prefs.lightMode)
