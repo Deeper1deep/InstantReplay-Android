@@ -98,23 +98,8 @@ class RecorderService : Service() {
         }
     }
 
-    private var lowSpaceWarned = false
-    private var statusTicks = 0
-    /** Warns once, well before recording would have to stop for lack of storage; re-arms when space is freed. */
-    private fun checkSpaceEarly() {
-        if (++statusTicks % 15 != 0) return
-        val free = library.bufferDir.usableSpace
-        val warnAt = RollingEngine.MIN_FREE_BYTES * 3
-        if (free < warnAt && !lowSpaceWarned) {
-            lowSpaceWarned = true
-            AppLog.w("Recorder", "low storage warning: ${free / (1024 * 1024)} MB free")
-            notifyEvent(tr("Storage is getting low"), tr("Free up some space, or recording will stop to protect your phone."))
-        } else if (free >= warnAt * 2) lowSpaceWarned = false
-    }
-
     private fun updateStatus() {
         val e = engine ?: return
-        checkSpaceEarly()
         val segs = store.completed()
         val seconds = if (segs.isEmpty()) 0 else
             ((System.currentTimeMillis() - segs.first().startMs) / 1000L).toInt()
@@ -272,13 +257,7 @@ class RecorderService : Service() {
         engine?.onConfigurationChanged(resources.displayMetrics)
     }
 
-    override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_RUNNING_LOW) AppLog.w("Recorder", "onTrimMemory level=$level; ${com.deeper1deep.instantreplay.util.DeviceSnapshot.describe(this)}")
-    }
-
     override fun onDestroy() {
-        AppLog.i("Recorder", "service onDestroy; engineRunning=${engine != null}")
         ticker.removeCallbacks(tick)
         stopShakeDetection()
         engine?.stop()
@@ -306,9 +285,9 @@ class RecorderService : Service() {
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .addAction(0, tr("Save 30s"), pi(ACTION_SAVE, 1, 30))
-            .addAction(0, tr("Save 1m"), pi(ACTION_SAVE, 2, 60))
-            .addAction(0, tr("Stop"), pi(ACTION_STOP, 3))
+            .addAction(0, "Save 30s", pi(ACTION_SAVE, 1, 30))
+            .addAction(0, "Save 1m", pi(ACTION_SAVE, 2, 60))
+            .addAction(0, "Stop", pi(ACTION_STOP, 3))
             .build()
     }
 
