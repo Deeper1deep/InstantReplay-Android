@@ -127,7 +127,7 @@ class RollingEngine(
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
-            AppLog.w(tag, "projection onStop")
+            AppLog.w(tag, "projection onStop; running=${running.get()}; ${com.deeper1deep.instantreplay.util.DeviceSnapshot.describe(context)}")
             if (running.get()) onFatal("Screen capture was stopped by the system")
         }
 

@@ -332,5 +332,7 @@ object ArabicStrings {
         "This video's size could not be read, so it cannot be cropped." to "تعذّرت قراءة أبعاد الفيديو، لذلك لا يمكن قصّه.",
         "The frame keeps this shape while you drag it. Nothing is stretched and no black bars are added." to "يحافظ الإطار على هذه النسبة أثناء السحب. لا تمديد للصورة ولا أشرطة سوداء.",
         "Cropping or rotating re-encodes the video at the source quality. The original file is never changed." to "القص أو التدوير يعيد ترميز الفيديو بجودة قريبة من الأصل. ملف الأصل لا يتغيّر أبدًا.",
+        "Storage is getting low" to "المساحة على وشك النفاد",
+        "Free up some space, or recording will stop to protect your phone." to "حرّر بعض المساحة، وإلا سيتوقف التسجيل لحماية هاتفك.",
     )
 }
