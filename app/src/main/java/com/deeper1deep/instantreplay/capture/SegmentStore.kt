@@ -82,7 +82,12 @@ class SegmentStore(val dir: File) {
         dir.mkdirs()
     }
 
-    fun newPartFile(startMs: Long) = File(dir, "seg_$startMs.part")
+    /** The buffer folder lives in the cache, which Android or the user can wipe mid-session, so it is re-created every time. */
+    fun newPartFile(startMs: Long): File { dir.mkdirs(); return File(dir, "seg_$startMs.part") }
+
+    /** The segment currently being written (start time and size so far), or null. Never opened, only described. */
+    fun inProgress(): Pair<Long, Long>? =
+        (dir.listFiles() ?: emptyArray()).mapNotNull { f -> PART.matchEntire(f.name)?.let { it.groupValues[1].toLong() to f.length() } }.maxByOrNull { it.first }
 
     /** Renames a finished part file to its final name. */
     fun finish(part: File, startMs: Long, endMs: Long, width: Int = 0, height: Int = 0): Segment? {
@@ -125,6 +130,7 @@ class SegmentStore(val dir: File) {
         /** Reference-counted: overlapping saves may hold the same segment; it is released only when the last holder is done. */
         private val inUse = HashMap<String, Int>()
         private val NAME = Regex("""seg_(\d+)_(\d+)(?:_(\d+)x(\d+))?\.mp4""")
+        private val PART = Regex("""seg_(\d+)\.part""")
 
         fun parse(file: File): Segment? {
             val m = NAME.matchEntire(file.name) ?: return null

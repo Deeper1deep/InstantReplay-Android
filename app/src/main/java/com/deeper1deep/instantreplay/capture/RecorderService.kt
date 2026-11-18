@@ -33,6 +33,8 @@ class RecorderService : Service() {
     private var startElapsedMs = 0L
     private lateinit var library: ReplayLibrary
     private val saver = Executors.newSingleThreadExecutor()
+    private val saveGate = SaveGate()
+    @Volatile private var stopRequested = false
     private val ticker = android.os.Handler(android.os.Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -63,6 +65,7 @@ class RecorderService : Service() {
 
     private fun startRecording(intent: Intent) {
         if (engine != null) return
+        stopRequested = false
         AppLog.i("Recorder", "start requested")
         startInForeground(buildNotification(tr("Starting...")))
         val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
@@ -120,7 +123,8 @@ class RecorderService : Service() {
             notifyEvent(tr("Not recording"), tr("Start recording first")); return
         }
         val post = if (postOverride >= 0) postOverride else prefs.postRollSeconds
-        val pressMs = System.currentTimeMillis()        // the real moment of the tap, before anything is queued
+        val pressMs = System.currentTimeMillis()
+        if (!saveGate.allow(seconds * 1000 + post, pressMs)) { AppLog.i("Recorder", "duplicate save request ignored (${seconds}s +${post}s)"); return }        // the real moment of the tap, before anything is queued
         // Plan and lock NOW, so a save queued behind another one still keeps the footage from its own press.
         val plan = ReplayPlanner.plan(store.completed(), seconds)
         if (plan == null) {
@@ -131,7 +135,7 @@ class RecorderService : Service() {
         store.lock(plan.segments)
         pendingSaves.incrementAndGet()
         RecorderState.update { it.copy(saving = true, message = if (post > 0) tr("Capturing %s more seconds…", post) else it.message) }
-        saver.execute {
+        try { saver.execute {
             try {
                 if (post > 0) {
                     val target = pressMs + post * 1000L
@@ -142,7 +146,7 @@ class RecorderService : Service() {
                     when (val r = RangeExporter.export(this, store, pressMs - seconds * 1000L, target, file, applyCrop = true)) {
                         is ExportResultUi.Ok -> onSaved(r.file, r.startMs, r.endMs, if (r.cutByGeometry) tr(" (only the part since the orientation change)") else "", "+${post}s")
                         is ExportResultUi.Failed -> {
-                            RecorderState.update { it.copy(saving = false, message = tr("Save failed")) }
+                            RecorderState.update { it.copy(message = tr("Save failed")) }
                             notifyEvent(tr("Save failed"), tr(r.reason))
                         }
                     }
@@ -156,33 +160,45 @@ class RecorderService : Service() {
                         val note = if (plan.cutByGeometry) tr(" (only the part since the orientation change)") else ""
                         onSaved(out, plan.segments.first().startMs + plan.trimStartMs, plan.segments.last().endMs, note, "${plan.segments.size} segments")
                     } else {
-                        RecorderState.update { it.copy(saving = false, message = tr("Save failed")) }
+                        RecorderState.update { it.copy(message = tr("Save failed")) }
                         notifyEvent(tr("Save failed"), tr("No data could be written"))
                     }
                 }
             } catch (t: Throwable) {
                 AppLog.e("Recorder", "save failed", t)
-                RecorderState.update { it.copy(saving = false, message = tr("Save failed: %s", t.message)) }
+                RecorderState.update { it.copy(message = tr("Save failed: %s", t.message)) }
                 notifyEvent(tr("Save failed"), t.message ?: tr("Unknown error"))
             } finally {
                 store.unlock(plan.segments)
-                if (pendingSaves.decrementAndGet() == 0) RecorderState.update { it.copy(saving = false) }
+                saveFinished()
             }
+        } } catch (e: java.util.concurrent.RejectedExecutionException) {
+            AppLog.w("Recorder", "save rejected: service is shutting down")
+            store.unlock(plan.segments)
+            saveFinished()
+            notifyEvent(tr("Save failed"), tr("Recording was stopped before the save could start"))
         }
+    }
+
+    /** One save finished (either way): "saving" stays on while any other save is still running; a deferred stop completes now. */
+    private fun saveFinished() {
+        val left = pendingSaves.decrementAndGet()
+        RecorderState.update { it.copy(saving = left > 0) }
+        if (left == 0 && stopRequested) ticker.post { finishStop() }
     }
 
     private val cropper = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     private fun onSaved(out: java.io.File, startMs: Long, endMs: Long, note: String, info: String) {
         AppLog.i("Recorder", "saved ${out.name} (${out.length() / 1024} KB, $info)$note")
-        RecorderState.update { it.copy(saving = false, message = tr("Replay saved: %s%s", out.name, note)) }
+        RecorderState.update { it.copy(message = tr("Replay saved: %s%s", out.name, note)) }
         notifyEvent(tr("Replay saved"), out.name)
         val autoCrop = prefs.autoCropBorders
         val keep = prefs.cropKeepOriginal
         val gallery = prefs.copyToGallery
         val tagApp = prefs.tagWithApp
         // Cropping (when enabled) runs on its own thread, after the save, so it can never delay or disturb saving/recording.
-        cropper.execute {
+        try { cropper.execute {
             var final = out
             if (autoCrop) {
                 when (val r = BorderCropper.process(this, out, keep)) {
@@ -193,6 +209,8 @@ class RecorderService : Service() {
             }
             if (gallery) AppLog.i("Recorder", "gallery copy: ${com.deeper1deep.instantreplay.util.GalleryExporter.export(this, final)}")
             if (tagApp) { AppTagger.tag(this, out, startMs, endMs); if (final != out) AppTagger.tag(this, final, startMs, endMs) }
+        } } catch (e: java.util.concurrent.RejectedExecutionException) {
+            AppLog.w("Recorder", "post-save processing skipped: service is shutting down")
         }
     }
 
@@ -242,12 +260,25 @@ class RecorderService : Service() {
         AppLog.i("Recorder", "stop")
         ticker.removeCallbacks(tick)
         stopShakeDetection()
-        cropper.shutdown()   // lets a running crop finish, accepts nothing new
-        engine?.stop()
+        engine?.stop()   // closes the last segment so its footage is available to saves that are still running
         engine = null
-        store.clearAll()
         stopService(Intent(this, OverlayService::class.java))
-        RecorderState.update { it.copy(recording = false, bufferedSeconds = 0, cycleSeconds = 0, saving = false, audioActive = false) }
+        RecorderState.update { it.copy(recording = false, bufferedSeconds = 0, cycleSeconds = 0, audioActive = false) }
+        stopRequested = true
+        if (pendingSaves.get() == 0) finishStop()
+        else {
+            AppLog.i("Recorder", "stop deferred: ${pendingSaves.get()} save(s) still running")
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.notify(NOTIF_ID, buildNotification(tr("Finishing your save…")))
+        }
+    }
+
+    /** Final shutdown: only reached once no save needs the buffer or the service any more. */
+    private fun finishStop() {
+        if (!stopRequested) return
+        cropper.shutdown()   // lets a running crop finish, accepts nothing new
+        store.clearAll()     // locked segments are kept
+        RecorderState.update { it.copy(saving = false) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

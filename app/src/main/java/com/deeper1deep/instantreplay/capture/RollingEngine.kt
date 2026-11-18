@@ -114,7 +114,9 @@ class RollingEngine(
     private var segStartMs = 0L
     private var segBasePtsUs = 0L
     private var segStartRealtimeUs = 0L
-    private var audioWanted = false
+    @Volatile private var audioWanted = false
+    private var sessionStartMs = 0L
+    private var openFailures = 0
 
     private val segmentLenMs = 5_000L
     @Volatile var lastFrameMs = 0L
@@ -216,6 +218,7 @@ class RollingEngine(
         // Do not rely solely on OEM display callbacks; detect portrait↔landscape changes continuously.
         reconfHandler?.postDelayed(rotationPoll, 500)
 
+        sessionStartMs = System.currentTimeMillis()
         audioWanted = withAudio && startAudio()
         val gen = videoGen
         videoThread = Thread({ videoLoop(vc, gen) }, "ir-video").also { it.start() }
@@ -410,11 +413,17 @@ class RollingEngine(
             val now = System.currentTimeMillis()
             lastFrameMs = now
             val vf = videoFormat ?: return
-            if (audioWanted && audioFormat == null) return // wait until both formats exist
+            if (audioWanted && audioFormat == null) {
+                // The AAC encoder normally reports its format within milliseconds. If it never does, record video only
+                // instead of freezing the whole recording while waiting for audio that is not coming.
+                if (now - sessionStartMs < AUDIO_FORMAT_TIMEOUT_MS) return
+                AppLog.w(tag, "audio format never arrived; continuing with video only")
+                audioWanted = false
+            }
             if (muxer != null && key && now - segStartMs >= segmentLenMs) closeSegmentLocked(now)
             if (muxer == null) {
                 if (!key) return // segments must start on a keyframe
-                openSegmentLocked(vf, now, info.presentationTimeUs)
+                if (!openSegmentLocked(vf, now, info.presentationTimeUs)) return
             }
             val m = muxer ?: return
             val bi = MediaCodec.BufferInfo().apply {
@@ -437,14 +446,27 @@ class RollingEngine(
         }
     }
 
-    private fun openSegmentLocked(vf: MediaFormat, nowMs: Long, basePts: Long) {
-        val part = store.newPartFile(nowMs)
-        val m = MediaMuxer(part.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        videoTrack = m.addTrack(vf)
-        audioTrack = if (audioWanted) audioFormat?.let { m.addTrack(it) } ?: -1 else -1
-        m.start()
+    /** @return false if the segment file could not be created (the frame is dropped and the next keyframe retries). */
+    private fun openSegmentLocked(vf: MediaFormat, nowMs: Long, basePts: Long): Boolean {
+        val part = store.newPartFile(nowMs)   // re-creates the buffer folder if it was wiped
+        var m: MediaMuxer? = null
+        try {
+            m = MediaMuxer(part.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val vt = m.addTrack(vf)
+            val at = if (audioWanted) audioFormat?.let { m.addTrack(it) } ?: -1 else -1
+            m.start()
+            videoTrack = vt; audioTrack = at
+        } catch (t: Throwable) {
+            runCatching { m?.release() }; part.delete()
+            openFailures++
+            AppLog.w(tag, "could not open segment ($openFailures): ${t.message}")
+            if (openFailures >= MAX_OPEN_FAILURES) onFatal("Could not write to storage: ${t.message}")
+            return false
+        }
+        openFailures = 0
         muxer = m; partFile = part; segStartMs = nowMs; segBasePtsUs = basePts
         segW = config.width; segH = config.height
+        return true
     }
 
     private fun closeSegmentLocked(endMs: Long) {
@@ -492,5 +514,7 @@ class RollingEngine(
     companion object {
         const val SAMPLE_RATE = 44_100
         const val MIN_FREE_BYTES = 300L * 1024 * 1024
+        private const val AUDIO_FORMAT_TIMEOUT_MS = 3_000L
+        private const val MAX_OPEN_FAILURES = 3
     }
 }
