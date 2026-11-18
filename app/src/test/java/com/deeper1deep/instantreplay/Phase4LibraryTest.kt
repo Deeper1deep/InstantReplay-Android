@@ -56,7 +56,7 @@ class Phase4LibraryTest {
     }
 
     @Test fun cleanerRemovesOldTempsOnly() {
-        val dir = tmp.newFolder("replays"); val now = 10_000_000L
+        val dir = tmp.newFolder("replays"); val now = 200_000_000L
         fun mk(n: String, age: Long) = File(dir, n).also { it.writeText("x"); it.setLastModified(now - age) }
         val clip = mk("clip.mp4", 99_999_999); val oldTmp = mk("a.mp4.tmp", 7_200_000); val fresh = mk("b.mp4.tmp", 1000)
         val editing = mk("c.mp4.editing", 7_200_000); val used = mk("d.mp4.tmp", 7_200_000)
