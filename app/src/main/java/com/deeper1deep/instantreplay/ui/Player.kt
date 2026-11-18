@@ -108,6 +108,14 @@ fun PlayerScreen(item: ReplayItem, onBack: () -> Unit, onEdit: (ReplayItem) -> U
         onDispose { player.removeListener(l); player.release() }
     }
 
+    // Keep the screen awake only while a video is actually playing, and only on this screen: the flag is cleared when playback
+    // pauses/ends and when the player leaves composition, so the user's screen-timeout (and brightness settings) apply everywhere else.
+    DisposableEffect(playing, activity) {
+        val w = activity?.window
+        if (playing) w?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { w?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+
     // Poll position only while the screen is showing and playing (cheap, 4 Hz).
     LaunchedEffect(playing, scrubbing) {
         while (playing && !scrubbing) { position = player.currentPosition; delay(250) }
