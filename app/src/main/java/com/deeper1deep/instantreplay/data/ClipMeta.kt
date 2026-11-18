@@ -3,6 +3,7 @@ package com.deeper1deep.instantreplay.data
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import com.deeper1deep.instantreplay.util.AppLog
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -20,21 +21,38 @@ fun normalizeTag(raw: String): String = raw.trim().replace(Regex("\\s+"), " ").t
  * Persists tags and notes in `clip_meta.json` (keyed by clip file name, written atomically).
  * Kept apart from the video files so a clip can be trimmed/renamed without losing its data.
  */
-class ClipMetaStore(private val file: File) {
+class ClipMetaStore private constructor(private val file: File) {
     private val map = LinkedHashMap<String, ClipMeta>()
     private var loaded = false
+
+    /** True when the metadata file could not be parsed; the broken file was kept as `.corrupt` instead of being overwritten. */
+    @Volatile var recoveredFromCorruption = false
+        private set
+
+    private fun warn(msg: String) { runCatching { AppLog.w("Meta", msg) } }   // logging must never break storage (and is unavailable in unit tests)
 
     @Synchronized private fun ensure() {
         if (loaded) return
         loaded = true
-        runCatching {
-            if (!file.exists()) return
+        if (!file.exists()) return
+        try {
             val o = JSONObject(file.readText())
+            val parsed = LinkedHashMap<String, ClipMeta>()
             o.keys().forEach { k ->
                 val e = o.getJSONObject(k)
                 val tags = e.optJSONArray("tags")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
-                map[k] = ClipMeta(tags, e.optString("note", ""))
+                parsed[k] = ClipMeta(tags, e.optString("note", ""))
             }
+            map.putAll(parsed)
+        } catch (t: Exception) {
+            // Keep the unreadable file for inspection; the next save must not silently replace it.
+            recoveredFromCorruption = true
+            map.clear()
+            runCatching {
+                val bad = File(file.parentFile, file.name + ".corrupt")
+                bad.delete(); file.renameTo(bad)
+            }
+            warn("clip_meta.json unreadable (${t.javaClass.simpleName}); kept as .corrupt")
         }
     }
 
@@ -42,10 +60,21 @@ class ClipMetaStore(private val file: File) {
         val o = JSONObject()
         map.forEach { (k, v) -> if (v.tags.isNotEmpty() || v.note.isNotBlank())
             o.put(k, JSONObject().put("tags", JSONArray(v.tags)).put("note", v.note)) }
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(o.toString())
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        try {
+            file.parentFile?.mkdirs()
+            val tmp = File(file.parentFile, file.name + ".tmp")
+            tmp.writeText(o.toString())
+            if (!tmp.renameTo(file)) { file.delete(); if (!tmp.renameTo(file)) { tmp.delete(); warn("could not replace clip_meta.json") } }
+        } catch (t: Exception) { warn("saving clip_meta.json failed: ${t.message}") }   // tags stay in memory; never crash the UI over them
+    }
+
+    /** Drops records whose clip no longer exists (e.g. deleted outside the app). Returns how many were removed. */
+    @Synchronized fun pruneOrphans(existingNames: Set<String>): Int {
+        ensure()
+        val gone = map.keys.filter { it !in existingNames }
+        gone.forEach { map.remove(it) }
+        if (gone.isNotEmpty()) persist()
+        return gone.size
     }
 
     @Synchronized fun get(name: String): ClipMeta { ensure(); return map[name] ?: ClipMeta() }
@@ -71,6 +100,7 @@ class ClipMetaStore(private val file: File) {
 
     @Synchronized fun rename(old: String, new: String) {
         ensure()
+        if (old == new) return
         map.remove(old)?.let { map[new] = it; persist() }
     }
 
@@ -84,7 +114,11 @@ class ClipMetaStore(private val file: File) {
     }
 
     companion object {
-        fun of(context: Context) = ClipMetaStore(File(context.filesDir, "clip_meta.json"))
+        private val stores = HashMap<String, ClipMetaStore>()
+
+        /** One shared instance per file, so every screen and the background savers see the same data (no stale overwrites). */
+        @Synchronized fun forFile(file: File): ClipMetaStore = stores.getOrPut(file.absolutePath) { ClipMetaStore(file) }
+        fun of(context: Context) = forFile(File(context.filesDir, "clip_meta.json"))
     }
 }
 

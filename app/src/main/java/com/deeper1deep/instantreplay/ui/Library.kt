@@ -217,7 +217,7 @@ fun LibraryScreen(onPlay: (ReplayItem) -> Unit, onEdit: (ReplayItem) -> Unit) {
 
     fun reload() = scope.launch {
         loading = true; error = null
-        runCatching { withContext(Dispatchers.IO) { lib.list() } }
+        runCatching { withContext(Dispatchers.IO) { lib.list().also { l -> lib.pruneMeta(l) } } }
             .onSuccess { items = it }.onFailure { error = it.message ?: tr("Could not read your recordings") }
         loading = false
     }

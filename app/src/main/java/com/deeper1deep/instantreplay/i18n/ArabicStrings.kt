@@ -356,5 +356,6 @@ object ArabicStrings {
         "Fit selection" to "ملاءمة التحديد",
         "Fit buffer" to "ملاءمة الـ Buffer",
         "Drag the white playhead to look at any moment. Drag the handles to set the start and end, drag inside the selection to move it, or drag the empty area to scroll. Footage keeps recording while you choose; Refresh adds newer footage." to "اسحب المؤشر الأبيض لمشاهدة أي لحظة. اسحب المقابض لتحديد البداية والنهاية، واسحب داخل التحديد لتحريكه، أو اسحب المنطقة الفارغة للتمرير. التسجيل مستمر أثناء الاختيار؛ زر تحديث يضيف التسجيل الأحدث.",
+        "Export is in progress. Wait for it to finish or cancel it first." to "التصدير جارٍ. انتظر حتى ينتهي أو ألغِه أولًا.",
     )
 }

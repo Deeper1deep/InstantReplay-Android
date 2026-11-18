@@ -207,7 +207,8 @@ fun EditorScreen(item: ReplayItem, onBack: () -> Unit, onSaved: (ReplayItem) -> 
         val s = snapshot()
         val j = EditExporter.Job(); job = j
         scope.launch {
-            val out = withContext(Dispatchers.IO) {
+            com.deeper1deep.instantreplay.data.FileGuard.acquire(item.file)
+            val out = try { withContext(Dispatchers.IO) {
                 val dstName = if (replace) File(lib.dir, item.file.nameWithoutExtension + ".mp4.editing") else uniqueEditName(lib.dir, item.file.nameWithoutExtension)
                 val reenc = info != null && (exact || reencode)
                 val made = if (reenc) EditExporter.export(ctx, item.file, dstName, s, info!!, j) { progress = it }
@@ -231,13 +232,16 @@ fun EditorScreen(item: ReplayItem, onBack: () -> Unit, onSaved: (ReplayItem) -> 
                     metaStore.set(made.name, metaStore.get(item.file.name))
                     made
                 }
-            }
+            } } finally { com.deeper1deep.instantreplay.data.FileGuard.release(item.file) }
             busy = false; job = null
             if (out == null) { if (!j.cancelled.get()) error = tr("Editing failed. Your original video was not changed.") }
             else onSaved(ReplayItem(out, withContext(Dispatchers.IO) { ClipTrimmer.durationMs(out) }, out.length(), out.lastModified()))
         }
     }
-    fun leave() { if (changed && !busy) confirmDiscard = true else onBack() }
+    fun leave() {
+        if (busy) { error = tr("Export is in progress. Wait for it to finish or cancel it first."); return }   // never walk away from a running export
+        if (changed) confirmDiscard = true else onBack()
+    }
 
     androidx.activity.compose.BackHandler { leave() }
     Page(

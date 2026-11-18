@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import java.io.File
 
+internal data class CachedDuration(val size: Long, val modified: Long, val ms: Long)
+
 data class ReplayItem(val file: File, val durationMs: Long, val sizeBytes: Long, val savedAtMs: Long)
 
 /** Saved clips live in filesDir/replays, which the rolling-buffer pruner never touches. */
@@ -12,28 +14,51 @@ class ReplayLibrary(private val context: Context) {
     val dir: File get() = File(context.filesDir, "replays").also { it.mkdirs() }
     val bufferDir: File get() = File(context.cacheDir, "buffer").also { it.mkdirs() }
 
-    fun list(): List<ReplayItem> =
-        (dir.listFiles { f -> f.extension == "mp4" } ?: emptyArray())
-            .map { ReplayItem(it, duration(it), it.length(), it.lastModified()) }
-            .sortedByDescending { it.savedAtMs }
+    /** Blocking (reads durations); call from a background dispatcher. Durations are cached per file version. */
+    fun list(): List<ReplayItem> {
+        val files = (dir.listFiles { f -> f.isFile && f.extension == "mp4" } ?: emptyArray())
+        val items = files.map { ReplayItem(it, duration(it), it.length(), it.lastModified()) }.distinctBy { it.file.name }
+        durations.keys.retainAll(files.map { it.absolutePath }.toSet())
+        return items.sortedByDescending { it.savedAtMs }
+    }
 
-    fun totalBytes(): Long = dir.listFiles()?.sumOf { it.length() } ?: 0L
+    /** Space used by saved clips only (finished mp4 files). */
+    fun totalBytes(): Long = dir.listFiles { f -> f.isFile && f.extension == "mp4" }?.sumOf { it.length() } ?: 0L
+
+    /** Removes metadata of clips that no longer exist. Call after [list] on a background thread. */
+    fun pruneMeta(items: List<ReplayItem>): Int = meta.pruneOrphans(items.map { it.file.name }.toSet())
 
     fun rename(item: ReplayItem, newName: String): File? {
         val clean = newName.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").removeSuffix(".mp4")
         if (clean.isEmpty()) return null
         val target = File(dir, "$clean.mp4")
-        if (target.exists()) return null
+        if (target.exists() || FileGuard.inUse(item.file)) return null
         return if (item.file.renameTo(target)) { meta.rename(item.file.name, target.name); target } else null
     }
 
-    fun delete(item: ReplayItem): Boolean = item.file.delete().also { if (it) meta.remove(item.file.name) }
+    /** Refuses to delete a clip that is playing or being edited. A missing file still has its metadata cleaned. */
+    fun delete(item: ReplayItem): Boolean {
+        if (FileGuard.inUse(item.file)) return false
+        val ok = item.file.delete() || !item.file.exists()
+        if (ok) { meta.remove(item.file.name); durations.remove(item.file.absolutePath) }
+        return ok
+    }
 
-    private fun duration(f: File): Long = runCatching {
-        val r = MediaMetadataRetriever()
-        try {
-            r.setDataSource(f.absolutePath)
-            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L
-        } finally { r.release() }
-    }.getOrDefault(0L)
+    private val durations get() = DURATIONS
+
+    private fun duration(f: File): Long {
+        val size = f.length(); val mod = f.lastModified()
+        durations[f.absolutePath]?.let { if (it.size == size && it.modified == mod) return it.ms }
+        val ms = runCatching {
+            val r = MediaMetadataRetriever()
+            try {
+                r.setDataSource(f.absolutePath)
+                r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L
+            } finally { r.release() }
+        }.getOrDefault(0L)
+        if (ms > 0) durations[f.absolutePath] = CachedDuration(size, mod, ms)   // a failed read is retried next time
+        return ms
+    }
+
+    private companion object { val DURATIONS = java.util.concurrent.ConcurrentHashMap<String, CachedDuration>() }
 }
