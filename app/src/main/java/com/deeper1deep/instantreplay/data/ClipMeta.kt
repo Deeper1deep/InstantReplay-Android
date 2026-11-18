@@ -21,7 +21,7 @@ fun normalizeTag(raw: String): String = raw.trim().replace(Regex("\\s+"), " ").t
  * Persists tags and notes in `clip_meta.json` (keyed by clip file name, written atomically).
  * Kept apart from the video files so a clip can be trimmed/renamed without losing its data.
  */
-class ClipMetaStore private constructor(private val file: File) {
+class ClipMetaStore internal constructor(private val file: File) {
     private val map = LinkedHashMap<String, ClipMeta>()
     private var loaded = false
 
