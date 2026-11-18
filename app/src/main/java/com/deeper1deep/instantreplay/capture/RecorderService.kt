@@ -167,7 +167,7 @@ class RecorderService : Service() {
             } catch (t: Throwable) {
                 AppLog.e("Recorder", "save failed", t)
                 RecorderState.update { it.copy(message = tr("Save failed: %s", t.message)) }
-                notifyEvent(tr("Save failed"), t.message ?: tr("Unknown error"))
+                notifyEvent(tr("Save failed"), t.message?.let { tr(it) } ?: tr("Unknown error"))
             } finally {
                 store.unlock(plan.segments)
                 saveFinished()

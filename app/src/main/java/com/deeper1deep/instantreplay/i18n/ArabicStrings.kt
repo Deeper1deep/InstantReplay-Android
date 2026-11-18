@@ -334,5 +334,7 @@ object ArabicStrings {
         "Cropping or rotating re-encodes the video at the source quality. The original file is never changed." to "القص أو التدوير يعيد ترميز الفيديو بجودة قريبة من الأصل. ملف الأصل لا يتغيّر أبدًا.",
         "Finishing your save…" to "جارٍ إنهاء الحفظ…",
         "Recording was stopped before the save could start" to "توقّف التسجيل قبل أن يبدأ الحفظ",
+        "Not enough free storage to save the clip." to "لا توجد مساحة كافية لحفظ المقطع.",
+        "A buffer file disappeared while saving (the cache may have been cleared). Try again." to "اختفى ملف من الـ Buffer أثناء الحفظ (ربما تم مسح الـ cache). حاول مرة أخرى.",
     )
 }

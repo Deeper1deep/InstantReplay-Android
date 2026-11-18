@@ -23,14 +23,36 @@ object ClipMerger {
         data class Fail(val reason: String) : Result
     }
 
-    data class Info(val width: Int, val height: Int, val hasAudio: Boolean, val csd: List<ByteArray>, val durationMs: Long)
+    data class Info(
+        val width: Int, val height: Int, val hasAudio: Boolean, val csd: List<ByteArray>, val durationMs: Long,
+        val videoMime: String = "", val profile: Int = -1, val frameRate: Int = -1,
+        val audioMime: String = "", val sampleRate: Int = -1, val channels: Int = -1, val audioCsd: List<ByteArray> = emptyList(),
+    )
 
     /** Pure rule: clips may only be joined when their frame sizes are identical (no black bars, no stretching). */
     fun sameSize(infos: List<Info>) = infos.map { it.width to it.height }.distinct().size == 1
 
-    /** Stream-copy is only safe when every clip carries identical codec setup data and the same audio layout. */
-    fun canCopyStreams(infos: List<Info>) =
-        infos.map { i -> i.csd.map { it.toList() } }.distinct().size == 1 && infos.map { it.hasAudio }.distinct().size == 1
+    /**
+     * Stream-copy is only safe when every clip carries identical codec setup data and the same audio layout:
+     * video MIME, profile, frame rate (±1 fps), SPS/PPS, and audio MIME, sample rate, channels and codec config.
+     */
+    fun canCopyStreams(infos: List<Info>): Boolean {
+        fun same(f: (Info) -> Any?) = infos.map(f).distinct().size == 1
+        val rates = infos.map { it.frameRate }.filter { it > 0 }
+        return same { i -> i.csd.map { it.toList() } } && same { it.hasAudio } && same { it.videoMime } && same { it.profile } &&
+            (rates.isEmpty() || rates.max() - rates.min() <= 1) &&
+            same { it.audioMime } && same { it.sampleRate } && same { it.channels } && same { i -> i.audioCsd.map { it.toList() } }
+    }
+
+    /** Why a lossless join is not possible, for the log; null when it is. */
+    fun whyNotLossless(infos: List<Info>): String? = when {
+        canCopyStreams(infos) -> null
+        infos.map { it.videoMime }.distinct().size > 1 -> "different video codecs"
+        infos.map { it.profile }.distinct().size > 1 -> "different video profiles"
+        infos.map { it.hasAudio }.distinct().size > 1 -> "some clips have no audio"
+        infos.map { it.audioMime to (it.sampleRate to it.channels) }.distinct().size > 1 -> "different audio formats"
+        else -> "different codec setup data"
+    }
 
     fun inspect(file: File): Info? = runCatching {
         val r = MediaMetadataRetriever()
@@ -45,15 +67,25 @@ object ClipMerger {
         val ex = MediaExtractor()
         try {
             ex.setDataSource(file.absolutePath)
-            var audio = false; val csd = ArrayList<ByteArray>()
+            var audio = false; val csd = ArrayList<ByteArray>(); val acsd = ArrayList<ByteArray>()
+            var vMime = ""; var profile = -1; var fps = -1; var aMime = ""; var rate = -1; var ch = -1
+            fun bytes(f: MediaFormat, k: String) = f.getByteBuffer(k)?.let { b -> val c = b.duplicate(); ByteArray(c.remaining()).also { a -> c.get(a) } }
             for (t in 0 until ex.trackCount) {
                 val f = ex.getTrackFormat(t); val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
-                if (mime.startsWith("audio/")) audio = true
-                if (mime.startsWith("video/")) listOf("csd-0", "csd-1").forEach { k ->
-                    f.getByteBuffer(k)?.let { b -> val c = b.duplicate(); val arr = ByteArray(c.remaining()); c.get(arr); csd.add(arr) }
+                if (mime.startsWith("audio/") && !audio) {
+                    audio = true; aMime = mime
+                    if (f.containsKey(MediaFormat.KEY_SAMPLE_RATE)) rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    if (f.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) ch = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    bytes(f, "csd-0")?.let { acsd.add(it) }
+                }
+                if (mime.startsWith("video/") && vMime.isEmpty()) {
+                    vMime = mime
+                    if (f.containsKey(MediaFormat.KEY_PROFILE)) profile = f.getInteger(MediaFormat.KEY_PROFILE)
+                    if (f.containsKey(MediaFormat.KEY_FRAME_RATE)) fps = runCatching { f.getInteger(MediaFormat.KEY_FRAME_RATE) }.getOrDefault(-1)
+                    listOf("csd-0", "csd-1").forEach { k -> bytes(f, k)?.let { csd.add(it) } }
                 }
             }
-            Info(w, h, audio, csd, dur)
+            Info(w, h, audio, csd, dur, vMime, profile, fps, aMime, rate, ch, acsd)
         } finally { ex.release() }
     }.getOrNull()
 
@@ -62,6 +94,7 @@ object ClipMerger {
         val infos = files.map { inspect(it) ?: return Result.Fail("Could not read ${it.name}.") }
         if (!sameSize(infos)) return Result.Fail("These clips have different frame sizes (for example portrait and landscape). They can’t be joined without black bars or stretching.")
         dst.parentFile?.mkdirs()
+        AppLog.i("Merge", "lossless merge ${whyNotLossless(infos)?.let { "not possible: $it" } ?: "possible"}")
         if (canCopyStreams(infos)) {
             val segs = files.zip(infos).map { (f, i) -> Segment(f, 0L, i.durationMs) }
             val out = runCatching { ReplaySaver.save(ReplayPlan(segs, 0L), dst) }.onFailure { AppLog.w("Merge", "lossless merge failed", it) }.getOrNull()

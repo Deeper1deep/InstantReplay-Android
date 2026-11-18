@@ -287,29 +287,32 @@ class RollingEngine(
         Unit
     } }
 
-    /** Starts AudioPlaybackCapture; returns false (and records without audio) if unavailable. */
+    /** Starts AudioPlaybackCapture; returns false (and records without audio) if unavailable. Every resource is released on failure. */
     @SuppressLint("MissingPermission")
-    private fun startAudio(): Boolean = try {
-        val cfg = AudioPlaybackCaptureConfiguration.Builder(projection)
-            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-            .addMatchingUsage(AudioAttributes.USAGE_GAME)
-            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-            .build()
-        val af = AudioFormat.Builder()
-            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-            .setSampleRate(SAMPLE_RATE)
-            .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
-            .build()
-        val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT)
-        val rec = AudioRecord.Builder()
-            .setAudioPlaybackCaptureConfig(cfg)
-            .setAudioFormat(af)
-            .setBufferSizeInBytes(max(minBuf * 4, 32 * 1024))
-            .build()
-        if (rec.state != AudioRecord.STATE_INITIALIZED) {
-            rec.release(); false
-        } else {
-            val ac = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+    private fun startAudio(): Boolean {
+        if (audioThread != null) return audioRunning          // one audio pipeline per session
+        var rec: AudioRecord? = null
+        var ac: MediaCodec? = null
+        try {
+            val cfg = AudioPlaybackCaptureConfiguration.Builder(projection)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                .build()
+            val af = AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(SAMPLE_RATE)
+                .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+                .build()
+            val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT)
+            if (minBuf <= 0) { AppLog.w(tag, "Audio capture unavailable: unsupported format (min buffer $minBuf)"); return false }
+            rec = AudioRecord.Builder()
+                .setAudioPlaybackCaptureConfig(cfg)
+                .setAudioFormat(af)
+                .setBufferSizeInBytes(max(minBuf * 4, 32 * 1024))
+                .build()
+            if (rec.state != AudioRecord.STATE_INITIALIZED) { AppLog.w(tag, "Audio capture unavailable: AudioRecord not initialised"); rec.release(); return false }
+            ac = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
             ac.configure(
                 MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, SAMPLE_RATE, 2).apply {
                     setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
@@ -323,30 +326,44 @@ class RollingEngine(
             audioCodec = ac
             audioRecord = rec
             audioRunning = true
-            audioThread = Thread({ audioFeedLoop(rec, ac) }, "ir-audio-in").also { it.start() }
-            audioEncodeThread = Thread({ audioDrainLoop(ac) }, "ir-audio-out").also { it.start() }
-            true
+            val r = rec; val c = ac
+            audioThread = Thread({ audioFeedLoop(r, c) }, "ir-audio-in").also { it.start() }
+            audioEncodeThread = Thread({ audioDrainLoop(c) }, "ir-audio-out").also { it.start() }
+            return true
+        } catch (t: Throwable) {
+            AppLog.w(tag, "Audio capture unavailable: ${t.message}")
+            audioCodec = null; audioRecord = null; audioRunning = false
+            runCatching { rec?.stop() }; runCatching { rec?.release() }
+            runCatching { ac?.stop() }; runCatching { ac?.release() }
+            return false
         }
-    } catch (t: Throwable) {
-        AppLog.w(tag, "Audio capture unavailable: ${t.message}")
-        false
     }
 
     private fun audioFeedLoop(rec: AudioRecord, codec: MediaCodec) {
         val buf = ByteArray(8 * 1024)
+        val clock = AudioClock(SAMPLE_RATE)
+        var errors = 0
         try {
             while (running.get()) {
                 val n = rec.read(buf, 0, buf.size)
-                if (n <= 0) { Thread.sleep(5); continue }
+                if (n <= 0) {
+                    // 0 = nothing yet; negative = AudioRecord error. Persistent errors end audio, never the recording.
+                    if (n < 0 && ++errors > 200) { AppLog.w(tag, "audio read keeps failing ($n); audio stopped"); break }
+                    Thread.sleep(5); continue
+                }
+                errors = 0
+                val frames = n / BYTES_PER_FRAME
+                val chunkPts = clock.next(frames, System.nanoTime() / 1000)   // same monotonic base as the video surface
                 var off = 0
                 while (off < n && running.get()) {
                     val idx = codec.dequeueInputBuffer(10_000)
                     if (idx < 0) continue
                     val ib = codec.getInputBuffer(idx) ?: continue
                     ib.clear()
-                    val len = min(ib.remaining(), n - off)
+                    val len = min(ib.remaining(), n - off) / BYTES_PER_FRAME * BYTES_PER_FRAME
+                    if (len <= 0) break
                     ib.put(buf, off, len)
-                    codec.queueInputBuffer(idx, 0, len, System.nanoTime() / 1000, 0)
+                    codec.queueInputBuffer(idx, 0, len, clock.at(chunkPts, off / BYTES_PER_FRAME), 0)
                     off += len
                 }
             }
@@ -513,6 +530,7 @@ class RollingEngine(
 
     companion object {
         const val SAMPLE_RATE = 44_100
+        private const val BYTES_PER_FRAME = 4   // 16-bit stereo
         const val MIN_FREE_BYTES = 300L * 1024 * 1024
         private const val AUDIO_FORMAT_TIMEOUT_MS = 3_000L
         private const val MAX_OPEN_FAILURES = 3
