@@ -64,10 +64,23 @@ class RecorderService : Service() {
     }
 
     private fun startRecording(intent: Intent) {
-        if (engine != null) return
+        // The activity used startForegroundService, so EVERY start request must call
+        // startForeground promptly — including "already recording" and bad-token ones —
+        // or Android 12+ kills the process with ForegroundServiceDidNotStartInTimeException.
+        try {
+            startInForeground(buildNotification(tr("Starting...")))
+        } catch (t: Throwable) {
+            AppLog.e("Recorder", "startForeground failed", t)
+            if (engine == null) stopSelf()
+            return
+        }
+        if (engine != null) {
+            AppLog.i("Recorder", "start requested while already recording; keeping current session")
+            RecorderState.update { it.copy(message = tr("Already recording")) }
+            return
+        }
         stopRequested = false
         AppLog.i("Recorder", "start requested")
-        startInForeground(buildNotification(tr("Starting...")))
         val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         @Suppress("DEPRECATION")
         val data = intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
@@ -82,8 +95,10 @@ class RecorderService : Service() {
             val dm = resources.displayMetrics
             val wantAudio = prefs.audioEnabled &&
                 checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            e.start(dm, wantAudio)
+            // Assign before start(): if start() fails part-way, fail() -> stopAll() must be
+            // able to tear the half-started engine down instead of leaking it.
             engine = e
+            e.start(dm, wantAudio)
             startElapsedMs = android.os.SystemClock.elapsedRealtime()
             RecorderState.update {
                 it.copy(recording = true, cycleSeconds = 0, startedAtMs = System.currentTimeMillis(),
@@ -119,49 +134,47 @@ class RecorderService : Service() {
 
     /** [postOverride] ≥ 0 forces that many seconds after the press (the 15 s option uses 5); -1 = use the Settings value. */
     private fun saveReplay(seconds: Int, postOverride: Int = -1) {
-        if (engine == null) {
+        val eng = engine
+        if (eng == null) {
             notifyEvent(tr("Not recording"), tr("Start recording first")); return
         }
         val post = if (postOverride >= 0) postOverride else prefs.postRollSeconds
         val pressMs = System.currentTimeMillis()
         if (!saveGate.allow(seconds * 1000 + post, pressMs)) { AppLog.i("Recorder", "duplicate save request ignored (${seconds}s +${post}s)"); return }        // the real moment of the tap, before anything is queued
-        // Plan and lock NOW, so a save queued behind another one still keeps the footage from its own press.
-        val plan = ReplayPlanner.plan(store.completed(), seconds)
-        if (plan == null) {
-            RecorderState.update { it.copy(message = tr("Nothing buffered yet - wait a few seconds")) }
-            notifyEvent(tr("Nothing to save"), tr("Wait a few seconds after starting"))
-            return
-        }
-        store.lock(plan.segments)
+        // Lock the footage around the press NOW, so a save queued behind another one
+        // still keeps its own moment even if the pruner runs meanwhile.
+        val lockedAtPress = store.lockOverlapping(pressMs - seconds * 1000L, pressMs)
         pendingSaves.incrementAndGet()
         RecorderState.update { it.copy(saving = true, message = if (post > 0) tr("Capturing %s more seconds…", post) else it.message) }
         try { saver.execute {
             try {
+                // Finalise the in-progress segment first, so the clip includes the press
+                // instead of ending up to a whole segment before it. Blocks this saver
+                // thread briefly (keyframe + rotation); recording itself never pauses.
+                eng.flushCurrentSegment()
+                if (store.completed().isEmpty()) {
+                    RecorderState.update { it.copy(message = tr("Nothing buffered yet - wait a few seconds")) }
+                    notifyEvent(tr("Nothing to save"), tr("Wait a few seconds after starting"))
+                    return@execute
+                }
+                // With post-roll, wait for the extra seconds to be recorded; without it,
+                // end half a second after the press (the flushed segment ends there).
+                val target = pressMs + if (post > 0) post * 1000L else 500L
                 if (post > 0) {
-                    val target = pressMs + post * 1000L
                     val deadline = System.currentTimeMillis() + post * 1000L + 12_000L
                     while (engine != null && System.currentTimeMillis() < deadline &&
                         (store.completed().maxOfOrNull { it.endMs } ?: 0L) < target) Thread.sleep(300)
-                    val file = java.io.File(library.dir, ReplaySaver.fileName())
-                    when (val r = RangeExporter.export(this, store, pressMs - seconds * 1000L, target, file, applyCrop = true)) {
-                        is ExportResultUi.Ok -> onSaved(r.file, r.startMs, r.endMs, if (r.cutByGeometry) tr(" (only the part since the orientation change)") else "", "+${post}s")
-                        is ExportResultUi.Failed -> {
-                            RecorderState.update { it.copy(message = tr("Save failed")) }
-                            notifyEvent(tr("Save failed"), tr(r.reason))
-                        }
+                }
+                val file = java.io.File(library.dir, ReplaySaver.fileName())
+                when (val r = RangeExporter.export(this, store, pressMs - seconds * 1000L, target, file, applyCrop = true)) {
+                    is ExportResultUi.Ok -> {
+                        val note = shorterNote((r.endMs - r.startMs) / 1000, seconds + post) +
+                            if (r.cutByGeometry) tr(" (only the part since the orientation change)") else ""
+                        onSaved(r.file, r.startMs, r.endMs, note, "${seconds}s +${post}s")
                     }
-                } else {
-                    var out = ReplaySaver.save(plan, java.io.File(library.dir, ReplaySaver.fileName()))
-                    if (out != null) {
-                        val g = plan.segments.last()
-                        out = RangeExporter.cropIfNeeded(this, out, portrait = if (g.width > 0) g.height >= g.width else null)
-                    }
-                    if (out != null) {
-                        val note = if (plan.cutByGeometry) tr(" (only the part since the orientation change)") else ""
-                        onSaved(out, plan.segments.first().startMs + plan.trimStartMs, plan.segments.last().endMs, note, "${plan.segments.size} segments")
-                    } else {
+                    is ExportResultUi.Failed -> {
                         RecorderState.update { it.copy(message = tr("Save failed")) }
-                        notifyEvent(tr("Save failed"), tr("No data could be written"))
+                        notifyEvent(tr("Save failed"), tr(r.reason))
                     }
                 }
             } catch (t: Throwable) {
@@ -169,16 +182,20 @@ class RecorderService : Service() {
                 RecorderState.update { it.copy(message = tr("Save failed: %s", t.message)) }
                 notifyEvent(tr("Save failed"), t.message?.let { tr(it) } ?: tr("Unknown error"))
             } finally {
-                store.unlock(plan.segments)
+                store.unlock(lockedAtPress)
                 saveFinished()
             }
         } } catch (e: java.util.concurrent.RejectedExecutionException) {
             AppLog.w("Recorder", "save rejected: service is shutting down")
-            store.unlock(plan.segments)
+            store.unlock(lockedAtPress)
             saveFinished()
             notifyEvent(tr("Save failed"), tr("Recording was stopped before the save could start"))
         }
     }
+
+    /** Honest note when the buffer held less than the requested duration (2 s of slack for segment edges). */
+    private fun shorterNote(actualSeconds: Long, requestedSeconds: Int): String =
+        if (actualSeconds < requestedSeconds - 2) tr(" (only %ss of %ss was buffered)", actualSeconds, requestedSeconds) else ""
 
     /** One save finished (either way): "saving" stays on while any other save is still running; a deferred stop completes now. */
     private fun saveFinished() {

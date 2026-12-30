@@ -17,8 +17,9 @@ import java.util.Locale
  */
 object ReplaySaver {
 
+    /** Millisecond resolution: two saves inside the same second must not collide. */
     fun fileName(now: Long = System.currentTimeMillis()): String =
-        "Replay_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(now)) + ".mp4"
+        "Replay_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date(now)) + ".mp4"
 
     /** Capacity needed for a sample of [needed] bytes given the current buffer size: grows with headroom, never shrinks. */
     fun grownCapacity(current: Int, needed: Int): Int =
@@ -116,8 +117,14 @@ object ReplaySaver {
             runCatching { muxer?.release() }
         }
         if (!wrote) { tmp.delete(); return null }
-        if (out.exists()) out.delete()
-        return if (tmp.renameTo(out)) out else { tmp.delete(); null }
+        // Never overwrite an existing clip: if the target name is taken, pick the next free one.
+        var target = out
+        var n = 1
+        while (target.exists()) {
+            target = File(out.parentFile, out.nameWithoutExtension + "_" + n + "." + out.extension)
+            n++
+        }
+        return if (tmp.renameTo(target)) target else { tmp.delete(); null }
     }
 
     private const val FRAME_GAP_US = 33_000L

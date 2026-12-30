@@ -102,6 +102,17 @@ class SegmentStore(val dir: File) {
 
     fun lock(segments: List<Segment>) = synchronized(inUse) { segments.forEach { inUse[it.file.name] = (inUse[it.file.name] ?: 0) + 1 } }
 
+    /**
+     * Locks every completed segment overlapping [startMs, endMs] in one step, so the pruner
+     * (which takes the same monitor) cannot delete footage a queued save is about to read.
+     * Returns the locked segments; the caller must [unlock] them when done.
+     */
+    fun lockOverlapping(startMs: Long, endMs: Long): List<Segment> = synchronized(inUse) {
+        val segs = completed().filter { it.endMs > startMs && it.startMs < endMs }
+        lock(segs)
+        segs
+    }
+
     fun unlock(segments: List<Segment>) = synchronized(inUse) { segments.forEach { val n = (inUse[it.file.name] ?: 0) - 1; if (n <= 0) inUse.remove(it.file.name) else inUse[it.file.name] = n } }
 
     /** Deletes segments older than [retainMs] (relative to [nowMs]) and trims to [maxBytes]. */

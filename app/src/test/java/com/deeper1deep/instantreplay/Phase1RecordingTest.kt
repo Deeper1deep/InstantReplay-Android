@@ -49,6 +49,30 @@ class Phase1RecordingTest {
         store.unlock(listOf(seg)); store.clearAll(); assertFalse(f.exists())
     }
 
+    @Test fun lockOverlappingLocksOnlyThePressWindowAndSurvivesPrune() {
+        val store = SegmentStore(File(tmp.root, "e"))
+        File(store.dir, "seg_0_5000.mp4").writeText("x")
+        File(store.dir, "seg_5000_10000.mp4").writeText("x")
+        File(store.dir, "seg_10000_15000.mp4").writeText("x")
+        // Press at 12s saving the last 5s: only the segments overlapping [7000, 12000] lock.
+        val locked = store.lockOverlapping(7_000, 12_000)
+        assertEquals(listOf(5_000L, 10_000L), locked.map { it.startMs })
+        store.prune(10_000_000, 0, 0)
+        assertFalse(File(store.dir, "seg_0_5000.mp4").exists())
+        assertTrue(File(store.dir, "seg_5000_10000.mp4").exists())
+        assertTrue(File(store.dir, "seg_10000_15000.mp4").exists())
+        store.unlock(locked)
+        store.prune(10_000_000, 0, 0)
+        assertTrue(store.completed().isEmpty())
+    }
+
+    @Test fun replayFileNamesDifferWithinTheSameSecond() {
+        val a = com.deeper1deep.instantreplay.capture.ReplaySaver.fileName(1_700_000_000_100)
+        val b = com.deeper1deep.instantreplay.capture.ReplaySaver.fileName(1_700_000_000_900)
+        assertNotEquals(a, b)
+        assertTrue(a.startsWith("Replay_") && a.endsWith(".mp4"))
+    }
+
     @Test fun duplicateSaveRequestsInsideTheWindowAreIgnored() {
         val g = SaveGate(1000)
         assertTrue(g.allow(15_005, 0)); assertFalse(g.allow(15_005, 500))
