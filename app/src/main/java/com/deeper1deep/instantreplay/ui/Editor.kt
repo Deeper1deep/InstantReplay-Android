@@ -209,7 +209,10 @@ fun EditorScreen(item: ReplayItem, onBack: () -> Unit, onSaved: (ReplayItem) -> 
         scope.launch {
             com.deeper1deep.instantreplay.data.FileGuard.acquire(item.file)
             val out = try { withContext(Dispatchers.IO) {
-                val dstName = if (replace) File(lib.dir, item.file.nameWithoutExtension + ".mp4.editing") else uniqueEditName(lib.dir, item.file.nameWithoutExtension)
+                // Always export under a temp name: a half-written edit must never appear
+                // in the library as a finished clip. Renamed after verification below.
+                val finalName = if (replace) File(lib.dir, item.file.name) else uniqueEditName(lib.dir, item.file.nameWithoutExtension)
+                val dstName = File(lib.dir, finalName.name + ".editing")
                 val reenc = info != null && (exact || reencode)
                 val made = if (reenc) EditExporter.export(ctx, item.file, dstName, s, info!!, j) { progress = it }
                 else ClipTrimmer.trimLossless(item.file, dstName, s.trimStart, s.trimEnd, includeAudio = !s.mute)
@@ -229,8 +232,9 @@ fun EditorScreen(item: ReplayItem, onBack: () -> Unit, onSaved: (ReplayItem) -> 
                     metaStore.set(target.name, keep)
                     target
                 } else {
-                    metaStore.set(made.name, metaStore.get(item.file.name))
-                    made
+                    if (!made.renameTo(finalName)) { made.delete(); return@withContext null }
+                    metaStore.set(finalName.name, metaStore.get(item.file.name))
+                    finalName
                 }
             } } finally { com.deeper1deep.instantreplay.data.FileGuard.release(item.file) }
             busy = false; job = null

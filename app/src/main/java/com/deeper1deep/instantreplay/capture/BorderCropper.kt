@@ -167,7 +167,10 @@ object BorderCropper {
                 runCatching { val store = ClipMetaStore.of(context); store.get(file.name).tags.forEach { store.addTag(listOf(dst.name), it) } }
                 Outcome.Cropped(dst, false, d.removedFraction)
             } else {
-                val bak = File(context.cacheDir, "borders/${file.name}.bak")
+                // Backup sits next to the clip (filesDir), never in cache: cache can be purged
+                // by the system, and this is the only copy of the original during the swap.
+                // TempCleaner restores it if the process dies mid-swap.
+                val bak = File(file.parentFile, file.name + ".bak")
                 if (!moveFile(file, bak)) return Outcome.Failed("Could not replace the original.")
                 if (!moveFile(tmp, file)) { moveFile(bak, file); return Outcome.Failed("Could not replace the original. It was restored.") }
                 bak.delete()
