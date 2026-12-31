@@ -99,7 +99,8 @@ object ClipMerger {
             val segs = files.zip(infos).map { (f, i) -> Segment(f, 0L, i.durationMs) }
             val out = runCatching { ReplaySaver.save(ReplayPlan(segs, 0L), dst) }.onFailure { AppLog.w("Merge", "lossless merge failed", it) }.getOrNull()
             if (out != null && out.length() > 0) { AppLog.i("Merge", "lossless merge of ${files.size} clips"); return Result.Ok(out, lossless = true, audioDropped = false) }
-            dst.delete()
+            // ReplaySaver writes via temp+rename and never overwrites, so dst may be a
+            // pre-existing clip here: do not delete it. Fall through to re-encode.
         }
         val dropAudio = infos.map { it.hasAudio }.distinct().size > 1
         val out = reencode(context, files, dst, dropAudio) ?: return Result.Fail("Merging failed. Your original clips were not changed.")
@@ -108,7 +109,10 @@ object ClipMerger {
     }
 
     private fun reencode(context: Context, files: List<File>, dst: File, removeAudio: Boolean): File? {
-        dst.delete()
+        // Write under a temp name so a half-written merge never appears in the library;
+        // renamed to the final name only after the export completes.
+        val tmp = File(dst.parentFile, dst.nameWithoutExtension + ".merge.tmp.mp4")
+        tmp.delete()
         val latch = CountDownLatch(1)
         var ok = false
         android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -123,10 +127,12 @@ object ClipMerger {
                         override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                             AppLog.w("Merge", "transformer error", exportException); latch.countDown()
                         }
-                    }).build().start(comp, dst.absolutePath)
+                    }).build().start(comp, tmp.absolutePath)
             } catch (t: Throwable) { AppLog.w("Merge", "transformer start failed", t); latch.countDown() }
         }
-        if (!latch.await(15, TimeUnit.MINUTES) || !ok || !dst.exists() || dst.length() == 0L) { dst.delete(); return null }
-        return dst
+        if (!latch.await(15, TimeUnit.MINUTES) || !ok || !tmp.exists() || tmp.length() == 0L) { tmp.delete(); return null }
+        var target = dst; var n = 1
+        while (target.exists()) { target = File(dst.parentFile, dst.nameWithoutExtension + "_" + n + ".mp4"); n++ }
+        return if (tmp.renameTo(target)) target else { tmp.delete(); null }
     }
 }

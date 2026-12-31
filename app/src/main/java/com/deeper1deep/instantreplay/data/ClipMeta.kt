@@ -39,9 +39,12 @@ class ClipMetaStore internal constructor(private val file: File) {
             val o = JSONObject(file.readText())
             val parsed = LinkedHashMap<String, ClipMeta>()
             o.keys().forEach { k ->
-                val e = o.getJSONObject(k)
-                val tags = e.optJSONArray("tags")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
-                parsed[k] = ClipMeta(tags, e.optString("note", ""))
+                // Skip a single malformed entry instead of quarantining every clip's tags/notes.
+                runCatching {
+                    val e = o.getJSONObject(k)
+                    val tags = e.optJSONArray("tags")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf { s -> s.isNotEmpty() } } } ?: emptyList()
+                    parsed[k] = ClipMeta(tags, e.optString("note", ""))
+                }.onFailure { warn("skipping malformed clip_meta entry for $k") }
             }
             map.putAll(parsed)
         } catch (t: Exception) {

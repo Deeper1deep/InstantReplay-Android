@@ -25,8 +25,27 @@ class ReplayLibrary(private val context: Context) {
     /** Space used by saved clips only (finished mp4 files). */
     fun totalBytes(): Long = dir.listFiles { f -> f.isFile && f.extension == "mp4" }?.sumOf { it.length() } ?: 0L
 
-    /** Removes metadata of clips that no longer exist. Call after [list] on a background thread. */
-    fun pruneMeta(items: List<ReplayItem>): Int = meta.pruneOrphans(items.map { it.file.name }.toSet())
+    /**
+     * Removes metadata of clips that no longer exist. Call after [list] on a background thread.
+     * Skips pruning entirely when the folder cannot be listed right now or the listing disagrees
+     * with [items]: one failed listing must never wipe every tag and note.
+     */
+    fun pruneMeta(items: List<ReplayItem>): Int {
+        val onDisk = dir.listFiles { f -> f.isFile && f.extension == "mp4" } ?: return 0
+        if (onDisk.size != items.size) return 0
+        return meta.pruneOrphans(items.map { it.file.name }.toSet())
+    }
+
+    /** Deletes every saved clip not currently in use. Returns (deleted, skippedInUse). Background thread only. */
+    fun deleteAll(): Pair<Int, Int> {
+        var deleted = 0; var skipped = 0
+        (dir.listFiles { f -> f.isFile && f.extension == "mp4" } ?: emptyArray()).forEach { f ->
+            if (FileGuard.inUse(f)) { skipped++; return@forEach }
+            if (f.delete() || !f.exists()) { meta.remove(f.name); durations.remove(f.absolutePath); deleted++ }
+            else skipped++
+        }
+        return deleted to skipped
+    }
 
     fun rename(item: ReplayItem, newName: String): File? {
         val clean = newName.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").removeSuffix(".mp4")

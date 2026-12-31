@@ -25,6 +25,26 @@ object StatusBarCropper {
     fun cropRatio(statusBarPx: Int, screenHeightPx: Int): Double =
         if (statusBarPx <= 0 || screenHeightPx <= 0) 0.0 else statusBarPx.toDouble() / screenHeightPx
 
+    /** True when [out] is a readable video of about the same length as [src] with a real picture. */
+    private fun verify(src: File, out: File): Boolean {
+        if (!out.exists() || out.length() == 0L) return false
+        fun probe(f: File): Triple<Long, Int, Int>? = runCatching {
+            val r = MediaMetadataRetriever()
+            try {
+                r.setDataSource(f.absolutePath)
+                Triple(
+                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
+                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0,
+                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0,
+                )
+            } finally { r.release() }
+        }.getOrNull()
+        val a = probe(src) ?: return false
+        val b = probe(out) ?: return false
+        if (b.first <= 0 || b.second <= 0 || b.third <= 0) return false
+        return kotlin.math.abs(a.first - b.first) <= maxOf(500L, a.first / 50)
+    }
+
     /** Called from a background thread; blocks until finished (max ~3 min). */
     fun crop(context: Context, src: File, statusBarPx: Int, screenHeightPx: Int): File? {
         val ratio = cropRatio(statusBarPx, screenHeightPx)
@@ -52,10 +72,16 @@ object StatusBarCropper {
                 Log.w(TAG, "crop setup failed: ${t.message}"); latch.countDown()
             }
         }
-        if (!latch.await(3, TimeUnit.MINUTES) || !ok || !dst.exists() || dst.length() == 0L) {
+        if (!latch.await(3, TimeUnit.MINUTES) || !ok || !verify(src, dst)) {
             dst.delete(); return null
         }
-        if (!src.delete()) { dst.delete(); return null }
-        return if (dst.renameTo(src)) src else dst
+        // Swap with a rollback path: the original is only removed once the cropped
+        // file is verified and in place (same pattern as the editor replace).
+        val bak = File(src.parentFile, src.name + ".bak")
+        bak.delete()
+        if (!src.renameTo(bak)) { dst.delete(); return null }
+        if (!dst.renameTo(src)) { bak.renameTo(src); dst.delete(); return null }
+        bak.delete()
+        return src
     }
 }

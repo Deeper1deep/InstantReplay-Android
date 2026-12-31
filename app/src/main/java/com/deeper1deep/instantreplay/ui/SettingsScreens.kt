@@ -278,7 +278,12 @@ fun StorageScreen(onBack: () -> Unit) {
     var buffer by remember { mutableStateOf(0L) }
     var free by remember { mutableStateOf(0L) }
     var confirm by remember { mutableStateOf(false) }
-    fun refresh() { saved = lib.totalBytes(); buffer = lib.bufferDir.listFiles()?.sumOf { it.length() } ?: 0L; free = ctx.filesDir.usableSpace }
+    var clipCount by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+    fun refresh() {
+        saved = lib.totalBytes(); buffer = lib.bufferDir.listFiles()?.sumOf { it.length() } ?: 0L; free = ctx.filesDir.usableSpace
+        clipCount = lib.dir.listFiles { f -> f.isFile && f.extension == "mp4" }?.size ?: 0
+    }
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { refresh() } }
 
     Page(tr("Storage"), onBack) {
@@ -292,8 +297,11 @@ fun StorageScreen(onBack: () -> Unit) {
     }
     if (confirm) AlertDialog(
         containerColor = IR.SurfaceHi, onDismissRequest = { confirm = false }, title = { Text(tr("Delete all replays?")) },
-        text = { Text(tr("This can’t be undone.")) },
-        confirmButton = { TextButton({ lib.dir.listFiles()?.forEach { it.delete() }; confirm = false; refresh() }) { Text(tr("Delete"), color = IR.Danger) } },
+        text = { Text("$clipCount · ${Formatter.formatFileSize(ctx, saved)}\n" + tr("This can’t be undone.")) },
+        confirmButton = { TextButton({
+            confirm = false
+            scope.launch { withContext(Dispatchers.IO) { lib.deleteAll() }; withContext(Dispatchers.IO) { refresh() } }
+        }) { Text(tr("Delete"), color = IR.Danger) } },
         dismissButton = { TextButton({ confirm = false }) { Text(tr("Cancel")) } },
     )
 }

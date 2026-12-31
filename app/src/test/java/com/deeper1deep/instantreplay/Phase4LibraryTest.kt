@@ -90,6 +90,38 @@ class Phase4LibraryTest {
         assertFalse(a.exists()); assertTrue(b.exists())
     }
 
+    @Test fun userClipNamedTmpSurvivesCleaner() {
+        val dir = tmp.newFolder("r5"); val now = 200_000_000L
+        val clip = File(dir, "foo.tmp.mp4").also { it.writeText("x"); it.setLastModified(0) }
+        val internal = File(dir, "bar.crop.tmp.mp4").also { it.writeText("x"); it.setLastModified(0) }
+        TempCleaner.clean(dir, emptyList(), now, 1000)
+        assertTrue("a user-named clip is not a temp file", clip.exists())
+        assertFalse(internal.exists())
+    }
+
+    @Test fun freshBackupRestoredImmediatelyNotAfterAnHour() {
+        val dir = tmp.newFolder("r6"); val now = 200_000_000L
+        File(dir, "v.mp4.bak").also { it.writeText("orig"); it.setLastModified(now) }
+        val r = TempCleaner.clean(dir, emptyList(), now, 3_600_000)
+        assertEquals(1, r.restored); assertEquals("orig", File(dir, "v.mp4").readText())
+    }
+
+    @Test fun legacyCacheBackupRestoredIntoLibrary() {
+        val dir = tmp.newFolder("r7"); val cache = tmp.newFolder("borders"); val now = 200_000_000L
+        File(cache, "v.mp4.bak").also { it.writeText("orig"); it.setLastModified(0) }
+        val r = TempCleaner.clean(dir, listOf(cache), now, 1000)
+        assertEquals(1, r.restored); assertEquals("orig", File(dir, "v.mp4").readText())
+    }
+
+    @Test fun oneMalformedMetaEntryDoesNotLoseTheRest() {
+        val f = File(tmp.root, "m9.json")
+        f.writeText("""{"good.mp4":{"tags":["Goals"],"note":"n"},"bad.mp4":"oops","also.mp4":{"tags":["Funny"],"note":""}}""")
+        val s = ClipMetaStore.forFile(f)
+        assertEquals(listOf("Goals"), s.get("good.mp4").tags)
+        assertEquals(listOf("Funny"), s.get("also.mp4").tags)
+        assertFalse(s.recoveredFromCorruption)
+    }
+
     @Test fun guardIsRefCounted() {
         val f = File(tmp.root, "g.mp4")
         FileGuard.acquire(f); FileGuard.acquire(f); FileGuard.release(f)
