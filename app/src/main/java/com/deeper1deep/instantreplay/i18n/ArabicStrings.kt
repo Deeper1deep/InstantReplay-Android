@@ -162,6 +162,8 @@ object ArabicStrings {
         "Replay Timeline" to "خط زمني للمقاطع",
         "Replay saved" to "تم حفظ المقطع",
         "Replay saved: %s%s" to "تم حفظ المقطع: %s%s",
+        "Already recording" to "التسجيل شغال بالفعل",
+        " (only %ss of %ss was buffered)" to " (المتاح كان %s ثانية من %s بس)",
         "Reset" to "إعادة ضبط",
         "Resolution" to "الدقة",
         "Resolution, frame rate, compression" to "الدقة ومعدل الإطارات والضغط",

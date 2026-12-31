@@ -119,6 +119,10 @@ class RollingEngine(
     private var openFailures = 0
 
     private val segmentLenMs = 5_000L
+    /** Set by [flushCurrentSegment]: rotate at the next keyframe however young the segment is. */
+    @Volatile private var rotateRequested = false
+    /** Bumped every time a segment is finalised, so a flush can tell its segment landed on disk. */
+    @Volatile private var closedSegments = 0
     @Volatile var lastFrameMs = 0L
         private set
     @Volatile var audioRunning = false
@@ -206,7 +210,7 @@ class RollingEngine(
         virtualDisplay = projection.createVirtualDisplay(
             "InstantReplay", config.width, config.height, density,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, inputSurface, null, null,
-        )
+        ) ?: throw IllegalStateException("Could not create the capture display")
 
         // Follow rotations / size changes of the real display for the whole session.
         val dmgr = context.getSystemService(DisplayManager::class.java)
@@ -437,7 +441,10 @@ class RollingEngine(
                 AppLog.w(tag, "audio format never arrived; continuing with video only")
                 audioWanted = false
             }
-            if (muxer != null && key && now - segStartMs >= segmentLenMs) closeSegmentLocked(now)
+            if (muxer != null && key && (now - segStartMs >= segmentLenMs || rotateRequested)) {
+                rotateRequested = false
+                closeSegmentLocked(now)
+            }
             if (muxer == null) {
                 if (!key) return // segments must start on a keyframe
                 if (!openSegmentLocked(vf, now, info.presentationTimeUs)) return
@@ -495,6 +502,7 @@ class RollingEngine(
             if (p.length() > 0) store.finish(p, segStartMs, endMs, segW, segH) else p.delete()
         }
         partFile = null
+        closedSegments++
         store.prune(endMs, prefs.bufferMinutes * 60_000L + segmentLenMs * 3, prefs.maxBufferMb * 1024L * 1024L)
         onSegment()
     }
@@ -525,7 +533,37 @@ class RollingEngine(
 
     /** Asks the encoder for a keyframe (used so a save can include fresh data quickly). */
     fun requestKeyFrame() {
-        videoCodec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+        runCatching {
+            videoCodec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+        }
+    }
+
+    /**
+     * Finalises the in-progress segment now (rotate at the next keyframe, which is requested
+     * immediately) so a save includes the moment the user pressed save for, instead of ending
+     * up to a whole segment before it. Blocks the calling thread: call off the main thread.
+     *
+     * @return true when a segment was finalised (by this flush or a natural rotation racing it);
+     * false when nothing was in progress, recording stopped, or no keyframe arrived in time
+     * (e.g. a FLAG_SECURE app producing no frames) — the caller then saves what is completed.
+     */
+    fun flushCurrentSegment(timeoutMs: Long = 2_500L): Boolean {
+        if (!running.get()) return false
+        val before = closedSegments
+        val inProgress = synchronized(lock) { muxer != null }
+        if (!inProgress) return false
+        rotateRequested = true
+        requestKeyFrame()
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (running.get() && closedSegments == before && System.currentTimeMillis() < deadline) {
+            Thread.sleep(25)
+        }
+        val flushed = closedSegments != before
+        if (!flushed) {
+            rotateRequested = false
+            AppLog.w(tag, "flush timed out after ${timeoutMs}ms; saving completed segments only")
+        }
+        return flushed
     }
 
     companion object {
